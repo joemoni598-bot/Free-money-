@@ -267,7 +267,7 @@
     $('lagGap').innerHTML = sig.gap != null
       ? `<span style="color:${Math.abs(sig.gap) >= 0.03 ? COL.gold : COL.text}">${c1(sig.gap)}</span>` : '—';
     const ready = lagB && lagB.verdict && lagB.verdict !== 'not_enough_data';
-    $('lagLag').textContent = ready && lagB.lag_s != null ? `${lagB.lag_s >= 0 ? '+' : ''}${lagB.lag_s} s` : 'after about a week of recording';
+    $('lagLag').textContent = ready && lagB.lag_s != null ? `${lagB.lag_s >= 0 ? '+' : ''}${lagB.lag_s} s` : 'in about a week';
     $('lagClose').textContent = ready && lagB.share_closed_5s != null ? pct(lagB.share_closed_5s, 0) : '—';
     $('lagTest').textContent = ready && lagB.trades ? `${lagB.per_contract_c >= 0 ? '+' : ''}${lagB.per_contract_c.toFixed(2)}¢/contract` : '—';
     drawLag(E.series || []);
