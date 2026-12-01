@@ -1,0 +1,3 @@
+# The recorder, dashboard and backtest use only the Python standard library (3.10+).
+# Windows Python ships without a time-zone database; tzdata provides US/Eastern.
+tzdata; sys_platform == "win32"

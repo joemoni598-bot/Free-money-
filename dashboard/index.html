@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kalshi Brain</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2311171d'/%3E%3Ccircle cx='16' cy='16' r='9' fill='none' stroke='%233ddc84' stroke-width='3'/%3E%3Ccircle cx='16' cy='16' r='3' fill='%23ffd84d'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <div class="logo" aria-hidden="true">
+      <svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="10" fill="none" stroke="currentColor" stroke-width="2.4" stroke-dasharray="3 2.2"/><circle cx="16" cy="16" r="5" fill="none" stroke="currentColor" stroke-width="2.4"/><circle cx="16" cy="16" r="1.8" fill="var(--gold)"/></svg>
+    </div>
+    <div>
+      <div class="title">KALSHI BRAIN <span class="slash">//</span> <span id="series">KXBTC15M</span></div>
+      <div class="sub">PHASE 1 · DATA RECORDER · READ-ONLY · NO ORDERS</div>
+    </div>
+    <span id="demoBadge" class="demo" hidden>DEMO · SIMULATED DATA · NOT REAL PRICES</span>
+  </div>
+  <div class="hstats">
+    <div class="hstat"><label>BTC · STAND-IN</label><b id="hdrBtc">—</b><small id="hdrChg">&nbsp;</small></div>
+    <div class="hstat"><label>WINDOW CLOSES IN</label><b id="hdrLeft">—</b><small id="hdrTicker">&nbsp;</small></div>
+    <div class="hstat"><label>YES (UP) COSTS</label><b id="hdrYes">—</b><small>= market's chance of Up</small></div>
+    <div class="hstat"><label>EASTERN TIME</label><b id="hdrClock">—</b><span id="livePill" class="pill off">CONNECTING</span></div>
+  </div>
+</header>
+
+<div class="strip" id="strip" aria-label="Latest results"></div>
+
+<main class="grid">
+  <section class="card current">
+    <div class="head"><h2><i class="dot"></i>CURRENT WINDOW</h2><span class="tag" id="curRange">—</span></div>
+    <div class="count" id="curLeft">--:--</div>
+    <div class="bar"><span id="curBar"></span></div>
+    <dl class="kv">
+      <dt>Target (Kalshi)</dt><dd id="curTarget">—</dd>
+      <dt>Stand-in now</dt><dd id="curNow">—</dd>
+      <dt>Distance to target</dt><dd id="curDist">—</dd>
+    </dl>
+    <div class="sides">
+      <div class="side yes"><label>YES (UP)</label><b id="curYes">—</b><small id="curYesBA">&nbsp;</small></div>
+      <div class="side no"><label>NO (DOWN)</label><b id="curNo">—</b><small id="curNoBA">&nbsp;</small></div>
+    </div>
+    <p class="explain" id="curExplain">Yes pays $1 if BTC's 60-second average at the close is at or above the target.</p>
+  </section>
+
+  <section class="card chart">
+    <div class="head"><h2><i class="dot"></i>BTC LINE · STAND-IN = MEDIAN OF COINBASE, KRAKEN, BITSTAMP · LAST 30 MIN</h2><span class="tag" id="feedsLive">—</span></div>
+    <canvas id="line"></canvas>
+  </section>
+
+  <section class="card score">
+    <div class="head"><h2><i class="dot"></i>SCOREBOARD</h2><span class="tag">ALL RECORDED WINDOWS</span></div>
+    <div class="tiles">
+      <div class="tile"><label>WINDOWS</label><b id="sbWindows">—</b><small id="sbWindowsSub">&nbsp;</small></div>
+      <div class="tile"><label>UP %</label><b id="sbUp">—</b><small>coin flip = 50%</small></div>
+      <div class="tile"><label>STAND-IN AGREES</label><b id="sbAgree">—</b><small id="sbAgreeSub">&nbsp;</small></div>
+      <div class="tile"><label>STAND-IN GAP</label><b id="sbGap">—</b><small id="sbGapSub">&nbsp;</small></div>
+    </div>
+    <div class="tile progress">
+      <label id="pgLabel">RECORDING PROGRESS (GOAL: 7 DAYS)</label>
+      <b id="pgDay">—</b>
+      <div class="pbar"><span id="pgBar"></span></div>
+      <small id="pgSub">&nbsp;</small>
+    </div>
+  </section>
+
+  <section class="card brain">
+    <div class="head"><h2><i class="dot"></i>BRAIN · EVERY DOT IS ONE RECORDED 15-MINUTE WINDOW</h2><span class="tag" id="brainCount">0 WINDOWS</span></div>
+    <canvas id="brain" title="Drag to rotate · click a spike to open its note"></canvas>
+    <div class="legend">
+      <span>around the ring = time of day · around the tube = day</span>
+      <span><i style="background:var(--up)"></i>Up</span><span><i style="background:var(--down)"></i>Down</span>
+      <span><i style="background:var(--miss)"></i>stand-in missed</span><span><i style="background:var(--gold)"></i>now</span>
+    </div>
+  </section>
+
+  <section class="card results">
+    <div class="head"><h2><i class="dot"></i>RESULTS · LATEST 35</h2><span class="tag">YES AT OPEN</span></div>
+    <div class="cells" id="cells"></div>
+  </section>
+
+  <section class="card vault">
+    <div class="head"><h2><i class="dot"></i>RECORDING · YOUR VAULT, LIVE · ONE SPIRAL LOOP PER DAY, MIDNIGHT AT THE TOP · CLICK A DOT TO OPEN THE NOTE</h2><span class="tag" id="vaultTag">— NOTES · — LINKS · OBSIDIAN VAULT</span></div>
+    <div class="vault-body">
+      <div class="vside" id="vside"></div>
+      <canvas id="spiral"></canvas>
+    </div>
+    <div class="legend">
+      <span><i style="background:var(--up)"></i>Up</span><span><i style="background:var(--down)"></i>Down</span>
+      <span><i style="background:var(--gold)"></i>Day</span><span><i style="background:var(--violet)"></i>KXBTC15M</span>
+      <span><i style="background:var(--blue)"></i>Recorder</span><span><i style="background:var(--white)"></i>Your notes</span>
+    </div>
+  </section>
+
+  <div class="stack">
+    <section class="card fresh">
+      <div class="head"><h2><i class="dot"></i>FRESH PRICE · LAST HOUR</h2><span class="tag">FEED UPTIME</span></div>
+      <div id="freshRows"></div>
+    </section>
+    <section class="card settle">
+      <div class="head"><h2><i class="dot"></i>SETTLEMENT LOG</h2><span class="tag">TARGET → SETTLE</span></div>
+      <div id="settleRows" class="settle-rows"></div>
+    </section>
+  </div>
+</main>
+
+<footer class="foot">Read-only. This dashboard never places orders. Stand-in = median of public exchange quotes; Kalshi settles on CF Benchmarks' BRTI.</footer>
+
+<div id="tip" class="tip" hidden></div>
+
+<div id="modal" class="modal" hidden>
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="noteTitle">
+    <div class="sheet-head">
+      <h3 id="noteTitle">note</h3>
+      <a id="noteObsidian" class="btn" href="#">Open in Obsidian</a>
+      <button id="noteClose" class="btn" type="button">Close</button>
+    </div>
+    <div id="noteBody" class="note"></div>
+  </div>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>

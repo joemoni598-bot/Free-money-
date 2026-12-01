@@ -1,0 +1,47 @@
+{
+ "markets": [
+  {
+   "can_close_early": true,
+   "close_time": "2026-12-01T00:15:00Z",
+   "created_time": "2026-11-29T21:01:22.785786Z",
+   "custom_strike": {
+    "round_digits": "2"
+   },
+   "event_ticker": "KXBTC15M-26NOV301915",
+   "exchange_index": 2,
+   "expected_expiration_time": "2026-12-01T00:20:00Z",
+   "expiration_value": "",
+   "floor_strike": 59523.81,
+   "last_price_dollars": "0.0400",
+   "latest_expiration_time": "2026-12-08T00:15:00Z",
+   "market_type": "binary",
+   "no_ask_dollars": "0.9610",
+   "no_bid_dollars": "0.9600",
+   "no_sub_title": "Target price: TBD",
+   "notional_value_dollars": "1.0000",
+   "occurrence_datetime": "2026-12-01T00:20:00Z",
+   "open_interest_fp": "994267.42",
+   "open_time": "2026-12-01T00:00:00Z",
+   "previous_price_dollars": "0.0000",
+   "previous_yes_ask_dollars": "0.0000",
+   "previous_yes_bid_dollars": "0.0000",
+   "price_level_structure": "tapered_deci_cent",
+   "result": "",
+   "settlement_bounds_type": "default",
+   "settlement_timer_seconds": 1,
+   "status": "active",
+   "strike_type": "greater_or_equal",
+   "ticker": "KXBTC15M-26NOV301915-15",
+   "title": "BTC price up in next 15 mins?",
+   "updated_time": "2026-12-01T00:00:01.138495Z",
+   "volume_24h_fp": "478519.82",
+   "volume_fp": "2220794.65",
+   "yes_ask_dollars": "0.0400",
+   "yes_ask_size_fp": "4904.41",
+   "yes_bid_dollars": "0.0390",
+   "yes_bid_size_fp": "1916.48",
+   "yes_sub_title": "Target Price: $59,523.81"
+  }
+ ],
+ "cursor": ""
+}
