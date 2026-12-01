@@ -1,6 +1,6 @@
 """Local dashboard: static files + a small JSON API over the recorder's database.
 
-Binds to 127.0.0.1 only. Endpoints:
+Binds to 127.0.0.1 (this computer only) unless started with --lan. Endpoints:
   /api/state    live numbers (polled every ~1.5 s)
   /api/windows  every recorded window (re-fetched when `windows_version` changes)
   /api/vault    the vault's note/link graph

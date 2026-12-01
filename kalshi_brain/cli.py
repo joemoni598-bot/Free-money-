@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import socket
 import sys
 import threading
 import webbrowser
@@ -33,6 +34,21 @@ def _set_title(title: str) -> None:
         pass
 
 
+def lan_ip() -> str:
+    """This computer's address on the local network (no packets are sent)."""
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        s.connect(("10.254.254.254", 1))  # UDP connect only picks the outgoing interface
+        return s.getsockname()[0]
+    except OSError:
+        try:
+            return socket.gethostbyname(socket.gethostname())
+        except OSError:
+            return "<this computer's IP address>"
+    finally:
+        s.close()
+
+
 def parse_args(argv=None):
     p = argparse.ArgumentParser(
         description="Kalshi Brain - Phase 1: read-only recorder + dashboard for Kalshi KXBTC15M. Places no orders."
@@ -40,6 +56,10 @@ def parse_args(argv=None):
     p.add_argument("--data-dir", type=Path, default=Path(os.environ.get("KB_DATA_DIR", ROOT / "data")),
                    help="where the database and Obsidian vault live (default: ./data)")
     p.add_argument("--port", type=int, default=8787, help="dashboard port (default 8787)")
+    p.add_argument("--lan", action="store_true",
+                   help="let phones and tablets on the same Wi-Fi open the dashboard (same as --host 0.0.0.0)")
+    p.add_argument("--host", default="127.0.0.1",
+                   help="address the dashboard listens on (default 127.0.0.1 = this computer only)")
     p.add_argument("--no-dashboard", action="store_true", help="record only, don't serve the dashboard")
     p.add_argument("--dashboard-only", action="store_true", help="serve the dashboard from existing data, don't record")
     p.add_argument("--open", action="store_true", help="open the dashboard in your browser")
@@ -84,13 +104,20 @@ def main(argv=None) -> int:
         backfill(store, vault, kalshi, args.backfill)
 
     if not args.no_dashboard:
+        host = "0.0.0.0" if args.lan else args.host
         try:
-            serve(DashboardData(store, vault, goal_days=args.goal_days), port=args.port)
+            serve(DashboardData(store, vault, goal_days=args.goal_days), host=host, port=args.port)
         except OSError as e:
             print(f"  dashboard: could not start on port {args.port} ({e}); try --port 8788")
         else:
             url = f"http://127.0.0.1:{args.port}"
             print(f"  dashboard: {url}")
+            if host not in ("127.0.0.1", "localhost"):
+                phone = f"http://{lan_ip() if host == '0.0.0.0' else host}:{args.port}"
+                print(f"  on your phone (same Wi-Fi): {phone}")
+                print("             anyone on this network can view the dashboard (it is read-only).")
+                if os.name == "nt":
+                    print("             If Windows Firewall asks, allow Python on Private networks.")
             if args.open:
                 webbrowser.open(url)
 
