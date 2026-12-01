@@ -37,7 +37,7 @@ pip install -r requirements.txt          # only installs tzdata, and only on Win
 python recorder.py --open                # record live data + open the dashboard
 ```
 
-On Windows you can also double-click `start_recorder.bat`.
+On Windows you can also double-click `start_recorder.bat`. To try it first with simulated data, double-click `start_demo.bat`.
 
 The dashboard runs at <http://127.0.0.1:8787>, on your machine only. Leave the recorder running.
 The goal on the dashboard is 7 days (672 windows), so turn off sleep on that computer.
@@ -223,6 +223,7 @@ backtest.py            entry point: replay your own recorded data
 strategies/            the researched rule the paper trader uses, and its full report
 start_recorder.bat     Windows double-click launcher
 start_recorder_phone.bat  same, with phone access on your Wi-Fi (--lan)
+start_demo.bat         preview the dashboard with simulated data (--demo)
 kalshi_brain/
   feeds.py             Coinbase / Kraken / Bitstamp + median stand-in
   kalshi.py            read-only Kalshi market-data client
