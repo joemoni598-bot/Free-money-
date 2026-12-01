@@ -1,0 +1,57 @@
+generated 2026-12-01 01:27:31
+Kalshi Brain - edge research on real KXBTC15M history (no trading)
+  data: 5881 windows over 63 days (2026-09-29 .. 2026-11-30), 75898 decision points; Up won 48.3%
+  walk-forward: train on all earlier days (first 14 train only), test 7-day blocks; fills at the ask, 10 contracts, Kalshi fee 0.07
+
+  folds (settings picked on earlier days only):
+    test 2026-10-13..2026-10-19: BTC  -1.5%  Up 50.3%  k=1.00  blend w(model)=-0.05 w(market)=+1.07 w(mom)=+0.03  rw    edge>=8c   60-120s left  ->  170 trades, -2.80c/contract
+    test 2026-10-20..2026-10-26: BTC  -2.9%  Up 48.6%  k=1.00  blend w(model)=-0.09 w(market)=+1.11 w(mom)=+0.04  blend edge>=1c   60-900s left  ->  16 trades, +5.76c/contract
+    test 2026-10-27..2026-11-02: BTC  -3.6%  Up 47.0%  k=1.00  blend w(model)=-0.08 w(market)=+1.08 w(mom)=+0.04  blend edge>=1c  120-600s left  ->  8 trades, -10.20c/contract
+    test 2026-11-03..2026-11-09: BTC  -2.8%  Up 48.6%  k=1.00  blend w(model)=-0.02 w(market)=+1.01 w(mom)=+0.04  no rule made money in training -> sit out  ->  0 trades, +0.00c/contract
+    test 2026-11-10..2026-11-16: BTC -12.9%  Up 47.0%  k=1.00  blend w(model)=+0.04 w(market)=+0.96 w(mom)=+0.03  no rule made money in training -> sit out  ->  0 trades, +0.00c/contract
+    test 2026-11-17..2026-11-23: BTC  -7.1%  Up 44.3%  k=1.00  blend w(model)=+0.09 w(market)=+0.92 w(mom)=+0.02  blend edge>=2c  300-900s left  ->  2 trades, +12.85c/contract
+    test 2026-11-24..2026-11-30: BTC  -1.5%  Up 50.8%  k=1.00  blend w(model)=+0.10 w(market)=+0.91 w(mom)=+0.02  blend edge>=2c  300-900s left  ->  4 trades, -10.20c/contract
+
+  forecast quality on test days (lower is better):
+    log loss  market 0.4927   rw model 0.5012   blend 0.4928   calibrated market 0.4928
+    Brier     market 0.1656   rw model 0.1683   blend 0.1656   calibrated market 0.1657
+
+  is the market's price honest? (test days; Yes price bucket -> how often Up won)
+    bucket      n    avg price   Up won   gap
+     0-5  c   4518      2.2c     1.9%    -0.3c
+     5-10 c   2887      7.4c     7.4%    +0.0c
+    10-15 c   2460     12.5c    12.0%    -0.5c
+    15-20 c   2566     17.5c    16.3%    -1.2c
+    20-25 c   2737     22.5c    21.9%    -0.6c
+    25-30 c   2781     27.5c    27.5%    -0.0c
+    30-35 c   3040     32.5c    31.9%    -0.6c
+    35-40 c   3325     37.5c    35.6%    -2.0c
+    40-45 c   3242     42.6c    44.2%    +1.6c
+    45-50 c   3421     47.5c    46.1%    -1.4c
+    50-55 c   3480     52.5c    51.1%    -1.4c
+    55-60 c   3290     57.5c    56.2%    -1.3c
+    60-65 c   3039     62.5c    60.1%    -2.4c
+    65-70 c   2898     67.5c    65.3%    -2.3c
+    70-75 c   2644     72.5c    69.3%    -3.1c
+    75-80 c   2395     77.5c    76.2%    -1.3c
+    80-85 c   2335     82.5c    81.2%    -1.3c
+    85-90 c   2202     87.5c    86.5%    -1.0c
+    90-95 c   2514     92.6c    93.2%    +0.6c
+    95-100c   3916     97.7c    98.4%    +0.8c
+
+  OUT-OF-SAMPLE, at the quoted ask:
+    trades 200   win rate 26.5%   avg price 27.8c   fees $21.34
+    P&L $-48.03  =  -2.40c per contract   95% CI [-9.29c, +5.12c]
+
+  OUT-OF-SAMPLE, one-minute-late fill:
+    trades 185   win rate 20.5%   avg price 19.3c   fees $8.93
+    P&L $+14.27  =  +0.77c per contract   95% CI [-2.64c, +4.93c]
+    sides: bought YES 99 times, NO 101 times
+
+  diagnostic (not used): a model allowed to learn direction made 120 trades, +10.74c/contract (95% CI [+2.50c, +17.22c]), YES 5 / NO 115.
+    BTC fell in 7 of 7 test weeks. A one-sided result like that is a bet on the trend continuing, which is why the models above are trained direction-neutral.
+
+  VERDICT: NO EDGE - No reliable edge after fees on unseen days. The market price already contains this information.
+
+  wrote data/strategy.json (used by the recorder's paper trader)
+  (32s)

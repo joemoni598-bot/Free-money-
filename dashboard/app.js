@@ -204,6 +204,7 @@
   const VERDICT = {
     no_edge: ['BACKTEST: NO EDGE', 'bad'], inconclusive: ['BACKTEST: INCONCLUSIVE', 'warn'],
     possible_edge: ['BACKTEST: POSSIBLE EDGE', 'good'], untested: ['NOT BACKTESTED YET', 'warn'],
+    one_sided: ['BACKTEST: TREND BET ONLY', 'warn'],
   };
   const c1 = (x) => x == null ? '—' : (x >= 0 ? '+' : '−') + Math.abs(x * 100).toFixed(1) + '¢';
   function renderModel() {

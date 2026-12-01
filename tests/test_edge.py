@@ -21,11 +21,11 @@ from kalshi_brain.vault import Vault
 O0 = 1_800_000_000 - (1_800_000_000 % 900)
 
 
-def make_history(path, days, market_sigma, seed=5):
+def make_history(path, days, market_sigma, seed=5, drift=0.0):
     """Simulated history in the same tables the downloader fills."""
     c = connect(path)
     rng = random.Random(seed)
-    world = SimWorld(60000.0, O0 - 4 * 3600, rng, market_sigma=market_sigma)
+    world = SimWorld(60000.0, O0 - 4 * 3600, rng, market_sigma=market_sigma, drift=drift)
     t = O0 - 4 * 3600
     minute = []
     end = O0 + days * 86400
@@ -86,9 +86,9 @@ class ResearchTests(unittest.TestCase):
         thin = research.fit_calib(obs[:3])
         self.assertLess(abs(research.calib_p(0.9, thin) - 0.9), 0.02)  # little data -> shrunk toward the price
 
-    def _run(self, market_sigma):
+    def _run(self, market_sigma, drift=0.0):
         with tempfile.TemporaryDirectory() as d:
-            c = make_history(Path(d) / "h.db", days=16, market_sigma=market_sigma)
+            c = make_history(Path(d) / "h.db", days=16, market_sigma=market_sigma, drift=drift)
             sp = Path(d) / "strategy.json"
             s = research.run(c, out=lambda *_: None, min_train_days=6, block_days=5, strategy_path=sp)
             c.close()
@@ -99,6 +99,16 @@ class ResearchTests(unittest.TestCase):
     def test_fair_market_is_not_called_an_edge(self):
         s = self._run(market_sigma=4.2)
         self.assertNotEqual(s["verdict"], "possible_edge")
+
+    def test_trend_is_not_called_an_edge(self):
+        """Regression test: on real data a model that could learn direction 'found' an edge that was
+        just BTC falling every week. A steady downtrend the market doesn't price must not pass."""
+        s = self._run(market_sigma=4.2, drift=-0.03)  # about -$27 per window, every window
+        self.assertNotEqual(s["verdict"], "possible_edge")
+        diag = s["walk_forward"]["directional_diagnostic"]
+        if diag["trades"]:
+            self.assertGreater(diag["yes_no"][1], diag["yes_no"][0])  # the directional model just buys Down
+        self.assertFalse(s["intercept"])
 
     def test_mispriced_market_is_detected(self):
         s = self._run(market_sigma=8.4)

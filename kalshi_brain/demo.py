@@ -57,9 +57,11 @@ def _tick(p: float) -> float:
 
 
 class SimWorld:
-    def __init__(self, start_price: float, start_ts: float, rng: random.Random, market_sigma: float = SIGMA):
+    def __init__(self, start_price: float, start_ts: float, rng: random.Random, market_sigma: float = SIGMA,
+                 drift: float = 0.0):
         self.rng = rng
         self.market_sigma = market_sigma  # the volatility the simulated market prices with
+        self.drift = drift  # $ per second; the simulated market ignores it, like a market pricing no trend
         self.price, self.ts = start_price, start_ts
         self.hist: deque[tuple[float, float]] = deque(maxlen=20000)
         self.hist.append((start_ts, start_price))
@@ -70,7 +72,7 @@ class SimWorld:
         while self.ts < now:
             boundary = math.floor(self.ts / WINDOW) * WINDOW + WINDOW
             dt = min(1.0, now - self.ts, max(boundary - self.ts, 1e-6))
-            self.price += self.rng.gauss(0, SIGMA * math.sqrt(dt))
+            self.price += self.drift * dt + self.rng.gauss(0, SIGMA * math.sqrt(dt))
             self.ts += dt
             self.hist.append((self.ts, self.price))
             if self.ts >= boundary and boundary not in self.settles:

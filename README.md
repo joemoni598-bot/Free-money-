@@ -21,9 +21,11 @@ The video also shows a Coinbase list of incoming USDC/SOL transfers. Nothing on 
 those to this dashboard, and a recorder that places no orders can't earn anything. Treat that
 part as unrelated.
 
-To find out whether there's an edge, this repo adds the Phase 2 step the original was heading
-toward: a [backtest](#phase-2-backtest) that replays your recorded data, charges Kalshi's
-fee, and tests on data the model never saw.
+This repo also adds the Phase 2 step the original was heading toward. It
+[searches 63 days of real market history for an edge](#looking-for-an-edge), scored after fees
+on days the rules never saw, and paper-trades the best rule live. **The answer so far is no
+edge**: the market's own price is the best forecaster, and the only "edge" found was betting on
+Bitcoin's downtrend continuing.
 
 ## Quick start
 
@@ -155,7 +157,39 @@ scored, with a day-level bootstrap 95% confidence interval. The same trades are 
 with a fill one minute late, to test latency. The verdict is "possible edge" only if both
 intervals stay above zero.
 
-The result is written to `data/strategy.json`, which the recorder **paper-trades** live: it
+All models are trained **direction-neutral**: the blend has no intercept, and every training
+example is added again as its mirror image, with up and down swapped. Without this, a model
+learns "Down wins a little more often" during a falling market, and a one-week-at-a-time test
+can't catch that while the trend lasts. The report still prints, as a labelled diagnostic, what
+a direction-learning model would have done. The verdict can never be "possible edge" if almost
+all trades are on one side.
+
+### Result on 63 days of real history (Sep 29 – Nov 30, 2026)
+
+The full report is in [`strategies/kxbtc15m_report.txt`](strategies/kxbtc15m_report.txt).
+
+- **No edge.** On unseen days the best rules made 200 trades, split 99 YES / 101 NO, for
+  **−2.40¢ per contract** after fees (95% range −9.3¢ to +5.1¢). Filled a minute late they made
+  +0.77¢ (−2.6¢ to +4.9¢). Both are noise.
+- **The market's price is the best forecaster.** Its log loss is 0.4927. The random-walk model
+  scores 0.5012, and the blend 0.4928, because it ends up putting about 95% of its weight on the
+  market price.
+- **The price is honest.** In every price bucket, the Yes price and the share of windows Up
+  actually won are within about 1–3¢ of each other.
+- **The one "edge" was the trend.** A model allowed to learn direction made +10.7¢ per contract
+  (95% range +2.5¢ to +17.2¢). But it bought NO in 115 of 120 trades, while BTC fell in all 7
+  test weeks (from $84.5k to $59.5k). That's a bet on the downtrend continuing, not an edge in
+  how the market prices contracts. The tests include this case as a regression test.
+
+The rule in [`strategies/kxbtc15m.json`](strategies/kxbtc15m.json) is the best direction-neutral
+rule on all 63 days: a blend, at least 2¢ of edge after fees, 60–300 s before close. It's shipped
+so the paper trader has something to test forward, and its verdict says *no edge* on the
+dashboard. Run `python research.py --download 60` to redo all of this on fresher data;
+`data/strategy.json` then replaces the shipped file.
+
+### Paper trading
+
+The researched rule is written to `data/strategy.json`, which the recorder **paper-trades** live: it
 records one simulated trade per window at the live ask, charges the fee, and settles it on
 Kalshi's result. The dashboard's *Model* and *Paper trading* panels show that rule's fair value
 against the market, its edge on each side, the backtest verdict, and the forward paper P&L.

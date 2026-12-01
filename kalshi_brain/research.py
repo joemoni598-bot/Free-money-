@@ -91,9 +91,20 @@ def p_rw(o: Obs, k: float = 1.0) -> float:
     return phi((o.S + o.basis - o.K) / max(sd, 1e-6))
 
 
-def features(o: Obs, k: float) -> list[float]:
+def features(o: Obs, k: float, intercept: bool = False) -> list[float]:
+    """[model log-odds, market log-odds, 5-minute momentum z]. No intercept by default, so the
+    blend cannot learn a directional bias (e.g. "Down wins more") from a trending period."""
     z_mom = o.mom / max(o.sig * math.sqrt(300.0), 1e-6)
-    return [1.0, logit(p_rw(o, k)), logit(o.mid), max(-4.0, min(4.0, z_mom))]
+    f = [logit(p_rw(o, k)), logit(o.mid), max(-4.0, min(4.0, z_mom))]
+    return [1.0] + f if intercept else f
+
+
+def mirror(o: Obs) -> Obs:
+    """The same situation with up and down swapped. Training on both halves makes models
+    direction-neutral: they can learn how prices behave, not which way BTC trended."""
+    flip = lambda v: None if v is None else 1 - v  # noqa: E731
+    return Obs(o.day, o.ticker, o.close_ts, o.L, 2 * o.K - o.S - 2 * o.basis, o.K, 1 - o.ask, 1 - o.bid,
+               flip(o.next_ask), flip(o.next_bid), o.sig, -o.mom, o.basis, 1 - o.y)
 
 
 # --------------------------------------------------------------------- data
@@ -240,7 +251,11 @@ def predict(o: Obs, model: str, params: dict) -> float:
         return p_rw(o, k)
     if model == "calib":
         return calib_p(o.mid, params.get("calib"))
-    return sigmoid(sum(a * b for a, b in zip(params["blend_w"], features(o, k))))
+    f = features(o, k, bool(params.get("intercept")))
+    w = params.get("blend_w") or []
+    if len(w) != len(f):  # weights from an older strategy file: fall back to the plain model
+        return p_rw(o, k)
+    return sigmoid(sum(a * b for a, b in zip(w, f)))
 
 
 # ----------------------------------------------------------------- strategy
@@ -323,10 +338,46 @@ def select(train: list[Obs], params: dict):
     return {"model": best[1], "edge": best[2], "band": list(best[3])}, best
 
 
-def fit_all(train: list[Obs]) -> dict:
+def fit_all(train: list[Obs], directional: bool = False) -> dict:
+    """Fit k, the blend and the calibration table. Direction-neutral unless `directional`."""
+    data = train if directional else train + [mirror(o) for o in train]
     k = fit_k(train)
-    w = fit_logistic([features(o, k) for o in train], [o.y for o in train])
-    return {"k": k, "blend_w": w, "calib": fit_calib(train)}
+    w = fit_logistic([features(o, k, directional) for o in data], [o.y for o in data])
+    return {"k": k, "blend_w": w, "intercept": directional, "calib": fit_calib(data)}
+
+
+def walk_forward(obs: list[Obs], days: list[str], min_train_days: int, block_days: int,
+                 directional: bool = False) -> dict:
+    oos, oos_stress, scored, folds = [], [], [], []
+    start = min_train_days
+    while start < len(days):
+        test_days = set(days[start:start + block_days])
+        train = [o for o in obs if o.day < days[start]]
+        test = [o for o in obs if o.day in test_days]
+        params = fit_all(train, directional)
+        cfg, best = select(train, params)
+        probs = {id(o): predict(o, cfg["model"] if cfg else "rw", params) for o in test}
+        scored += [(o.mid, p_rw(o, params["k"]), predict(o, "blend", params), o.y, predict(o, "calib", params))
+                   for o in test]
+        tr = ts = []
+        if cfg:
+            tw = group(test)
+            tr = simulate(tw, probs, cfg["edge"], cfg["band"])
+            ts = simulate(tw, probs, cfg["edge"], cfg["band"], stress=True)
+            oos += tr
+            oos_stress += ts
+        tws = group(test)
+        folds.append({"test": f"{min(test_days)}..{max(test_days)}", "params": params, "cfg": cfg,
+                      "trades": len(tr), "pnl_c": per_contract_cents(tr),
+                      "btc_move": (tws[-1][-1].S / tws[0][0].S - 1) if tws else 0.0,
+                      "up": sum(w[0].y for w in tws) / len(tws) if tws else 0.0})
+        start += block_days
+    return {"oos": oos, "oos_stress": oos_stress, "scored": scored, "folds": folds}
+
+
+def side_split(trades: list[dict]) -> tuple[int, int]:
+    yes = sum(1 for t in trades if t["side"] == "yes")
+    return yes, len(trades) - yes
 
 
 # --------------------------------------------------------------------- main
@@ -347,37 +398,17 @@ def run(conn: sqlite3.Connection, out=print, min_train_days: int = 14, block_day
     out(f"  walk-forward: train on all earlier days (first {min_train_days} train only), "
         f"test {block_days}-day blocks; fills at the ask, {CONTRACTS} contracts, Kalshi fee {FEE_RATE}")
 
-    oos, oos_stress, scored = [], [], []
-    folds = []
-    start = min_train_days
-    while start < len(days):
-        test_days = set(days[start:start + block_days])
-        train = [o for o in obs if o.day < days[start]]
-        test = [o for o in obs if o.day in test_days]
-        params = fit_all(train)
-        k, w = params["k"], params["blend_w"]
-        cfg, best = select(train, params)
-        probs = {id(o): predict(o, cfg["model"] if cfg else "rw", params) for o in test}
-        blend = {id(o): predict(o, "blend", params) for o in test}
-        scored += [(o.mid, p_rw(o, k), blend[id(o)], o.y, predict(o, "calib", params)) for o in test]
-        if cfg:
-            tw = group(test)
-            tr = simulate(tw, probs, cfg["edge"], cfg["band"])
-            ts = simulate(tw, probs, cfg["edge"], cfg["band"], stress=True)
-            oos += tr
-            oos_stress += ts
-        else:
-            tr = ts = []
-        folds.append({"test": f"{min(test_days)}..{max(test_days)}", "k": k, "w": w, "cfg": cfg,
-                      "train_best_c": best[0] if best else None, "trades": len(tr), "pnl_c": per_contract_cents(tr)})
-        start += block_days
+    wf = walk_forward(obs, days, min_train_days, block_days)
+    oos, oos_stress, scored, folds = wf["oos"], wf["oos_stress"], wf["scored"], wf["folds"]
 
     out("\n  folds (settings picked on earlier days only):")
     for f in folds:
         cfg = f["cfg"]
         desc = (f"{cfg['model']:<5} edge>={cfg['edge'] * 100:.0f}c  {cfg['band'][0]:>3}-{cfg['band'][1]:<3}s left"
                 if cfg else "no rule made money in training -> sit out")
-        out(f"    test {f['test']}: k={f['k']:.2f}  blend w(model)={f['w'][1]:+.2f} w(market)={f['w'][2]:+.2f}  "
+        w = f["params"]["blend_w"]
+        out(f"    test {f['test']}: BTC {f['btc_move'] * 100:+5.1f}%  Up {f['up'] * 100:4.1f}%  "
+            f"k={f['params']['k']:.2f}  blend w(model)={w[0]:+.2f} w(market)={w[1]:+.2f} w(mom)={w[2]:+.2f}  "
             f"{desc}  ->  {f['trades']} trades, {f['pnl_c']:+.2f}c/contract")
 
     out("\n  forecast quality on test days (lower is better):")
@@ -410,8 +441,31 @@ def run(conn: sqlite3.Connection, out=print, min_train_days: int = 14, block_day
         out(f"    P&L ${r['pnl']:+.2f}  =  {r['per_contract_c']:+.2f}c per contract   "
             f"95% CI [{lo:+.2f}c, {hi:+.2f}c]")
 
+    yes, no = side_split(oos)
+    res["at the quoted ask"]["yes_no"] = [yes, no]
+    if oos:
+        out(f"    sides: bought YES {yes} times, NO {no} times")
+
+    # diagnostic: what a model that is allowed to learn direction would have done
+    d = walk_forward(obs, days, min_train_days, block_days, directional=True)
+    dy, dn = side_split(d["oos"])
+    dlo, dhi = bootstrap_ci(d["oos"])
+    down_weeks = sum(1 for f in folds if f["btc_move"] < 0)
+    out(f"\n  diagnostic (not used): a model allowed to learn direction made {len(d['oos'])} trades, "
+        f"{per_contract_cents(d['oos']):+.2f}c/contract (95% CI [{dlo:+.2f}c, {dhi:+.2f}c]), YES {dy} / NO {dn}.")
+    out(f"    BTC fell in {down_weeks} of {len(folds)} test weeks. A one-sided result like that is a bet on the "
+        "trend continuing, which is why the models above are trained direction-neutral.")
+    res["directional_diagnostic"] = {"trades": len(d["oos"]), "per_contract_c": per_contract_cents(d["oos"]),
+                                     "ci95_c": [dlo, dhi], "yes_no": [dy, dn], "down_weeks": down_weeks,
+                                     "weeks": len(folds)}
+
     base, stress = res["at the quoted ask"], res["one-minute-late fill"]
-    if base["trades"] >= 30 and base["ci95_c"][0] > 0 and stress["ci95_c"][0] > 0:
+    one_sided = base["trades"] >= 30 and max(yes, no) >= 0.75 * base["trades"]
+    if base["trades"] >= 30 and base["ci95_c"][0] > 0 and stress["ci95_c"][0] > 0 and one_sided:
+        verdict = "one_sided"
+        text = (f"Profitable on unseen days, but {max(yes, no)} of {base['trades']} trades were on one side while BTC "
+                f"fell in {down_weeks} of {len(folds)} test weeks. That is a bet on the trend, not a pricing edge.")
+    elif base["trades"] >= 30 and base["ci95_c"][0] > 0 and stress["ci95_c"][0] > 0:
         verdict = "possible_edge"
         text = ("The rule made money on unseen days, and the 95% interval stays above zero even with late fills. "
                 "Paper-trade it forward before risking anything.")
@@ -424,13 +478,14 @@ def run(conn: sqlite3.Connection, out=print, min_train_days: int = 14, block_day
         text = "No reliable edge after fees on unseen days. The market price already contains this information."
     out(f"\n  VERDICT: {verdict.upper().replace('_', ' ')} - {text}")
 
-    # final settings fitted on everything, for live paper trading
+    # final settings fitted on everything (direction-neutral), for live paper trading
     params = fit_all(obs)
     cfg, best = select(obs, params)
     strategy = {
         "created": time.time(),
         "data": {"windows": n_win, "days": len(days), "from": days[0], "to": days[-1], "up_pct": up},
-        "k": params["k"], "half_life_min": HALF_LIFE_MIN, "blend_w": params["blend_w"], "calib": params["calib"],
+        "k": params["k"], "half_life_min": HALF_LIFE_MIN, "blend_w": params["blend_w"],
+        "intercept": params["intercept"], "calib": params["calib"],
         "rule": (cfg or {"model": best[1], "edge": best[2], "band": list(best[3])}) if best
         else {"model": "rw", "edge": 0.05, "band": [60, 600]},
         "rule_made_money_in_sample": bool(cfg),
