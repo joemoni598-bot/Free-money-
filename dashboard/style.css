@@ -67,6 +67,32 @@ b { font-weight: 700; }
 .brain { grid-column: span 8; }
 .results { grid-column: span 4; }
 .vault { grid-column: span 8; }
+.model { grid-column: span 4; }
+.paper { grid-column: span 8; }
+
+/* model + paper trading */
+.probs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.prob { background: var(--panel2); border: 1px solid var(--line); border-radius: 7px; padding: 8px 10px; }
+.prob label { display: block; color: var(--dim); font-size: 9.5px; letter-spacing: .1em; }
+.prob b { font-size: 24px; color: var(--white); font-variant-numeric: tabular-nums; }
+.pbar2 { position: relative; height: 8px; border-radius: 4px; background: var(--down-bg); margin: 10px 0 12px; overflow: visible; }
+.pbar2 span { position: absolute; left: 0; top: 0; bottom: 0; width: 0; border-radius: 4px; background: var(--up); transition: width .4s; }
+.pbar2 i { position: absolute; top: -4px; width: 2px; height: 16px; background: var(--gold); left: 0; transition: left .4s; }
+.sigbox { border: 1px solid var(--line2); border-radius: 7px; padding: 8px 10px; font-weight: 700; background: var(--panel2); }
+.sigbox.trade { border-color: var(--up); color: var(--up); background: var(--up-bg); }
+.sigbox.idle { color: var(--dim); }
+.tag.bad { color: var(--down); }
+.tag.warn { color: var(--miss); }
+.tag.good { color: var(--up); }
+.tiles.four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+#equity { height: 120px; margin: 10px 0 6px; }
+.ptrades { font-variant-numeric: tabular-nums; font-size: 11px; }
+.prow { display: grid; grid-template-columns: 64px 46px 50px 56px 64px 64px minmax(0, 1fr); gap: 6px; padding: 3px 0; border-bottom: 1px solid #161e26; align-items: center; }
+.prow.head { color: var(--dim); font-size: 9.5px; letter-spacing: .08em; }
+.prow .r { text-align: right; }
+.prow .pos { color: var(--up); }
+.prow .neg { color: var(--down); }
+.foot a { color: var(--dim); margin-left: 8px; }
 .stack { grid-column: span 4; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .stack .settle { flex: 1; }
 
@@ -182,10 +208,15 @@ canvas { display: block; width: 100%; }
   .brain, .vault { grid-column: span 12; }
   .results { grid-column: span 6; }
   .stack { grid-column: span 6; }
+  .model { grid-column: span 5; }
+  .paper { grid-column: span 7; }
 }
 @media (max-width: 820px) {
   .grid { grid-template-columns: minmax(0, 1fr); padding: 12px 16px; }
-  .current, .chart, .score, .brain, .results, .vault, .stack { grid-column: auto; }
+  .current, .chart, .score, .brain, .results, .vault, .stack, .model, .paper { grid-column: auto; }
+  .tiles.four { grid-template-columns: 1fr 1fr; }
+  .prow { grid-template-columns: 58px 40px 44px 0 0 52px minmax(0, 1fr); font-size: 10.5px; }
+  .prow > :nth-child(4), .prow > :nth-child(5) { display: none; }
   .score .tiles { grid-template-columns: 1fr 1fr; }
   .hstat { min-width: 0; flex: 1 1 calc(50% - 10px); }
   .hstat b { font-size: 17px; }

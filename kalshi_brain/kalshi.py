@@ -36,6 +36,14 @@ def _float(v) -> float | None:
         return None
 
 
+def _candle(c: dict) -> dict:
+    def close(key):
+        return _float((c.get(key) or {}).get("close_dollars"))
+
+    return {"ts": float(c["end_period_ts"]), "yes_bid": close("yes_bid"), "yes_ask": close("yes_ask"),
+            "price": close("price"), "volume": _float(c.get("volume_fp"))}
+
+
 @dataclass
 class Market:
     ticker: str
@@ -115,6 +123,30 @@ class Kalshi:
     def market(self, ticker: str) -> Market:
         d = self._get(f"/markets/{urllib.parse.quote(ticker)}")
         return parse_market(d.get("market", d))
+
+    def candlesticks(self, ticker: str, start_ts: float, end_ts: float, period: int = 1) -> list[dict]:
+        """One-minute candles: [{'ts': end of minute, 'yes_bid', 'yes_ask', 'price', 'volume'}] (closes)."""
+        d = self._get(f"/series/{self.series}/markets/{urllib.parse.quote(ticker)}/candlesticks",
+                      start_ts=int(start_ts), end_ts=int(end_ts), period_interval=period)
+        return [_candle(c) for c in d.get("candlesticks", [])]
+
+    def candlesticks_batch(self, tickers: list[str], start_ts: float, end_ts: float,
+                           period: int = 1) -> dict[str, list[dict]]:
+        """Several markets in one request. Kalshi caps markets x minutes-in-range at 10,000."""
+        d = self._get("/markets/candlesticks", market_tickers=",".join(tickers), start_ts=int(start_ts),
+                      end_ts=int(end_ts), period_interval=period)
+        out = {}
+        for m in d.get("markets", []):
+            tk = m.get("market_ticker") or m.get("ticker")
+            if tk:
+                out[tk] = [_candle(c) for c in m.get("candlesticks", [])]
+        return out
+
+    def settled_page(self, min_close_ts: float | None = None, cursor: str | None = None,
+                     limit: int = 500) -> tuple[list[Market], str | None]:
+        d = self._get("/markets", series_ticker=self.series, status="settled", limit=limit,
+                      min_close_ts=int(min_close_ts) if min_close_ts else None, cursor=cursor)
+        return [parse_market(m) for m in d.get("markets", [])], (d.get("cursor") or None)
 
     def settled(self, min_close_ts: float | None = None, max_pages: int = 20):
         """Yield settled markets, newest first, paging with Kalshi's cursor."""

@@ -9,14 +9,17 @@ Binds to 127.0.0.1 (this computer only) unless started with --lan. Endpoints:
 
 from __future__ import annotations
 
+import html
 import json
 import mimetypes
 import threading
 import time
 import urllib.parse
+from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from .auth import LOGIN_PAGE, SESSION_COOKIE, SESSION_DAYS, Access, is_local
 from .feeds import FEED_NAMES
 from .store import Store, official_result
 from .vault import Vault
@@ -35,8 +38,8 @@ def _downsample(rows: list, max_points: int) -> list:
 
 
 class DashboardData:
-    def __init__(self, store: Store, vault: Vault, goal_days: int = 7):
-        self.store, self.vault, self.goal_days = store, vault, goal_days
+    def __init__(self, store: Store, vault: Vault, goal_days: int = 7, paper=None):
+        self.store, self.vault, self.goal_days, self.paper = store, vault, goal_days, paper
 
     def state(self, now: float | None = None) -> dict:
         now = time.time() if now is None else now
@@ -106,6 +109,9 @@ class DashboardData:
             "scoreboard": sb,
             "notes_saved": self.vault.notes_saved,
             "windows_version": "|".join(str(v) for v in version),
+            "signal": self.paper.signal if self.paper else None,
+            "paper": self.paper.summary() if self.paper else None,
+            "strategy": self.paper.strategy_info() if self.paper else None,
         }
 
     def scoreboard(self) -> dict:
@@ -154,29 +160,86 @@ class DashboardData:
         return {"path": rel, "abs_path": str(p), "content": p.read_text(encoding="utf-8", errors="replace")}
 
 
-def make_handler(data: DashboardData, static_dir: Path = DASHBOARD_DIR):
+CSP = ("default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; "
+       "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+
+
+def make_handler(data: DashboardData, static_dir: Path = DASHBOARD_DIR, access: Access | None = None):
     static_root = static_dir.resolve()
 
     class Handler(BaseHTTPRequestHandler):
         server_version = "KalshiBrain/1.0"
+        sys_version = ""
 
         def log_message(self, fmt, *args):  # keep the recorder console clean
             pass
 
-        def _send(self, code: int, body: bytes, ctype: str) -> None:
+        def _send(self, code: int, body: bytes, ctype: str, headers: dict | None = None) -> None:
             self.send_response(code)
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("X-Frame-Options", "DENY")
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.send_header("Content-Security-Policy", CSP)
+            for k, v in (headers or {}).items():
+                self.send_header(k, v)
             self.end_headers()
             self.wfile.write(body)
 
         def _json(self, obj, code: int = 200) -> None:
             self._send(code, json.dumps(obj, separators=(",", ":")).encode(), "application/json")
 
+        # ------------------------------------------------------------ auth
+        def _local(self) -> bool:
+            return is_local(self.client_address[0], self.headers.get("Host"))
+
+        def _cookie(self) -> str | None:
+            c = SimpleCookie()
+            try:
+                c.load(self.headers.get("Cookie", ""))
+            except Exception:
+                return None
+            m = c.get(SESSION_COOKIE)
+            return m.value if m else None
+
+        def _allowed(self) -> bool:
+            if self._local():
+                return True
+            return access is not None and access.valid_session(self._cookie())
+
+        def _login_page(self, error: str = "", code: int = 200) -> None:
+            body = LOGIN_PAGE.replace("__ERROR__", html.escape(error)).encode()
+            self._send(code, body, "text/html; charset=utf-8")
+
+        def do_POST(self):  # noqa: N802
+            url = urllib.parse.urlparse(self.path)
+            if url.path != "/login" or access is None:
+                return self._send(404, b"not found", "text/plain")
+            n = min(int(self.headers.get("Content-Length") or 0), 1024)
+            form = urllib.parse.parse_qs(self.rfile.read(n).decode("utf-8", "replace"))
+            token, err = access.login(self.client_address[0], form.get("code", [""])[0])
+            if not token:
+                return self._login_page(err, 401)
+            cookie = (f"{SESSION_COOKIE}={token}; Path=/; HttpOnly; SameSite=Strict; "
+                      f"Max-Age={SESSION_DAYS * 86400}")
+            self._send(303, b"", "text/plain", {"Location": "/", "Set-Cookie": cookie})
+
         def do_GET(self):  # noqa: N802
             url = urllib.parse.urlparse(self.path)
+            if url.path == "/logout":
+                if access:
+                    access.logout(self._cookie())
+                return self._send(303, b"", "text/plain", {
+                    "Location": "/", "Set-Cookie": f"{SESSION_COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict"})
+            if not self._allowed():
+                if url.path.startswith("/api/"):
+                    return self._json({"error": "sign in required"}, 401)
+                if access is None:
+                    return self._send(403, b"This dashboard only accepts connections from this computer.",
+                                      "text/plain")
+                return self._login_page()
             try:
                 if url.path == "/api/state":
                     return self._json(data.state())
@@ -187,7 +250,11 @@ def make_handler(data: DashboardData, static_dir: Path = DASHBOARD_DIR):
                 if url.path == "/api/note":
                     rel = urllib.parse.parse_qs(url.query).get("path", [""])[0]
                     note = data.note(rel)
+                    if note and not self._local():
+                        note.pop("abs_path", None)  # don't reveal file paths to other devices
                     return self._json(note) if note else self._json({"error": "note not found"}, 404)
+                if url.path.startswith("/api/"):
+                    return self._json({"error": "unknown endpoint"}, 404)
             except Exception as e:  # never kill the server thread
                 return self._json({"error": f"{type(e).__name__}: {e}"}, 500)
 
@@ -203,9 +270,10 @@ def make_handler(data: DashboardData, static_dir: Path = DASHBOARD_DIR):
     return Handler
 
 
-def serve(data: DashboardData, host: str = "127.0.0.1", port: int = 8787) -> ThreadingHTTPServer:
+def serve(data: DashboardData, host: str = "127.0.0.1", port: int = 8787,
+          access: Access | None = None) -> ThreadingHTTPServer:
     mimetypes.add_type("text/javascript", ".js")
-    httpd = ThreadingHTTPServer((host, port), make_handler(data))
+    httpd = ThreadingHTTPServer((host, port), make_handler(data, access=access))
     httpd.daemon_threads = True
     threading.Thread(target=httpd.serve_forever, name="dashboard", daemon=True).start()
     return httpd

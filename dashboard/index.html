@@ -82,6 +82,35 @@
     <div class="cells" id="cells"></div>
   </section>
 
+  <section class="card model">
+    <div class="head"><h2><i class="dot"></i>MODEL · FAIR VALUE vs MARKET</h2><span class="tag" id="verdictTag">—</span></div>
+    <div class="probs">
+      <div class="prob"><label>MODEL P(UP)</label><b id="mdlP">—</b></div>
+      <div class="prob"><label>MARKET P(UP)</label><b id="mktP">—</b></div>
+    </div>
+    <div class="pbar2" aria-hidden="true"><span id="mdlBar"></span><i id="mktTick"></i></div>
+    <dl class="kv">
+      <dt>Edge buying YES (after fee)</dt><dd id="evYes">—</dd>
+      <dt>Edge buying NO (after fee)</dt><dd id="evNo">—</dd>
+      <dt>Volatility (per 15 min)</dt><dd id="mdlSig">—</dd>
+    </dl>
+    <div class="sigbox" id="sigStatus">—</div>
+    <p class="explain" id="ruleText">&nbsp;</p>
+    <p class="explain" id="verdictText">&nbsp;</p>
+  </section>
+
+  <section class="card paper">
+    <div class="head"><h2><i class="dot"></i>PAPER TRADING · SIMULATED, NO REAL ORDERS</h2><span class="tag" id="paperTag">FORWARD TEST</span></div>
+    <div class="tiles four">
+      <div class="tile"><label>PAPER P&amp;L</label><b id="ppPnl">—</b><small id="ppFees">&nbsp;</small></div>
+      <div class="tile"><label>TRADES</label><b id="ppTrades">—</b><small id="ppOpen">&nbsp;</small></div>
+      <div class="tile"><label>WIN RATE</label><b id="ppWin">—</b><small id="ppWinSub">&nbsp;</small></div>
+      <div class="tile"><label>PER CONTRACT</label><b id="ppPer">—</b><small>after fees</small></div>
+    </div>
+    <canvas id="equity"></canvas>
+    <div class="ptrades" id="ptrades"></div>
+  </section>
+
   <section class="card vault">
     <div class="head"><h2><i class="dot"></i>RECORDING · YOUR VAULT, LIVE · ONE SPIRAL LOOP PER DAY, MIDNIGHT AT THE TOP · CLICK A DOT TO OPEN THE NOTE</h2><span class="tag" id="vaultTag">— NOTES · — LINKS · OBSIDIAN VAULT</span></div>
     <div class="vault-body">
@@ -107,7 +136,7 @@
   </div>
 </main>
 
-<footer class="foot">Read-only. This dashboard never places orders. Stand-in = median of public exchange quotes; Kalshi settles on CF Benchmarks' BRTI.</footer>
+<footer class="foot">Read-only. This dashboard never places orders; paper trades are simulated. Stand-in = median of public exchange quotes; Kalshi settles on CF Benchmarks' BRTI. <a id="signOut" href="/logout" hidden>Sign out this device</a></footer>
 
 <div id="tip" class="tip" hidden></div>
 

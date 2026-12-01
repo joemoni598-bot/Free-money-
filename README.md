@@ -42,7 +42,8 @@ The goal on the dashboard is 7 days (672 windows), so turn off sleep on that com
 
 | Command | What it does |
 |---|---|
-| `python recorder.py --lan` | Also let your phone open the dashboard (see [On your phone](#on-your-phone)) |
+| `python recorder.py --lan` | Also let your phone open the dashboard with an access code (see [On your phone](#on-your-phone)) |
+| `python research.py --download 60` | Download about 60 days of real market history and look for an edge (see [Looking for an edge](#looking-for-an-edge)) |
 | `python recorder.py --demo --open` | Preview the dashboard with a week of **simulated** data (clearly badged, kept in `data/demo/`) |
 | `python recorder.py --backfill 7` | Before recording, import the last 7 days of official Kalshi results. These have no stand-in or quote data, so they fill the history panels but not the stand-in stats |
 | `python recorder.py --dashboard-only` | Serve the dashboard from existing data without recording |
@@ -62,16 +63,28 @@ The dashboard has a phone layout. The recorder keeps running on your computer; t
 **At home, on the same Wi-Fi:**
 
 1. Start the recorder with `python recorder.py --lan` (on Windows, double-click `start_recorder_phone.bat`).
-2. The console prints an address such as `on your phone (same Wi-Fi): http://192.168.1.23:8787`.
-3. Type that address into your phone's browser. Add it to your home screen if you want an icon.
+2. The console prints two lines:
+   ```
+   on your phone (same Wi-Fi): http://192.168.1.23:8787
+   access code: 4821 0937   (phones must enter it once; change it with --new-code)
+   ```
+3. Open that address on your phone and enter the access code. The phone stays signed in for 30 days. Add the page to your home screen if you want an icon.
 
-If Windows Firewall asks, allow Python on **Private networks**. Don't use `--lan` on public Wi-Fi:
-anyone on the same network can view the dashboard. It's read-only, but it's still your data.
+If Windows Firewall asks, allow Python on **Private networks**.
+
+**What keeps it safe:**
+
+- **The code is required.** Every device except the computer itself has to enter the 8-digit code. The code is stored in `data/access_code.txt`, which is never committed.
+- **Guessing is blocked.** Five wrong codes lock that device out for 15 minutes, and 30 wrong codes in an hour pause all logins.
+- **Sessions are secure.** Signing in sets a random 256-bit session cookie that page scripts can't read and other sites can't send. "Sign out this device" at the bottom of the page ends the session, and `--new-code` signs out every phone.
+- **"This computer" means exactly this computer.** A request is only trusted without the code if it comes from the computer itself *and* addresses it as `localhost` or `127.0.0.1`. A website that tries the DNS-rebinding trick still gets the sign-in page.
+- **The browser is locked down.** Strict headers block framing, outside scripts and referrer leaks. Phones never see file paths on your computer.
+- **The phone can only look.** There are no trade buttons, because nothing in this project can place an order.
 
 **Away from home:** install [Tailscale](https://tailscale.com) (free) on the computer and on your
 phone, and sign in to both with the same account. Start the recorder with `--lan`, then open
-`http://<the computer's Tailscale IP>:8787` on your phone. Only your own devices can reach it.
-Avoid public tunnel services, which put the dashboard on the open internet.
+`http://<the computer's Tailscale IP>:8787` on your phone and enter the code. Only your own devices
+can reach it. Avoid public tunnel services, which put the dashboard on the open internet.
 
 ## How it works
 
@@ -118,6 +131,36 @@ rather than stale ones.
 | Fresh price | Uptime of each feed over the last hour |
 | Settlement log | Target → settle for each window, with ✓ when the stand-in agreed, ✗ when it didn't, ○ when it missed the last minute |
 
+## Looking for an edge
+
+```bash
+python research.py --download 60    # about 60 days of real history (resumable), then the research
+python research.py                  # re-run on the history you already have
+```
+
+`research.py` downloads every settled KXBTC15M window Kalshi still lists (about 60 days):
+Kalshi's one-minute Yes bid/ask, the official result, and Coinbase's one-minute BTC price. It
+then tests three ways of pricing the contract against the market's own price:
+
+| Model | Idea |
+|---|---|
+| `rw` | Random walk on BTC. Volatility is the recent one-minute movement, scaled by a factor fitted on training days, and the variance is adjusted for the 60-second settlement average |
+| `blend` | Logistic regression on the model's odds, the market's odds and 5-minute momentum. Its weights show whether the model adds anything the price lacks |
+| `calib` | The market price, corrected by how often each price bucket actually won (favorite-longshot bias). Corrections are shrunk toward zero when a bucket has little data |
+
+Each rule buys the side that looks underpriced by at least a threshold after Kalshi's fee,
+within a time band before the close, once per window, and holds to settlement. **Settings are
+picked on earlier days only, then traded on the next week.** Only those unseen-day trades are
+scored, with a day-level bootstrap 95% confidence interval. The same trades are scored again
+with a fill one minute late, to test latency. The verdict is "possible edge" only if both
+intervals stay above zero.
+
+The result is written to `data/strategy.json`, which the recorder **paper-trades** live: it
+records one simulated trade per window at the live ask, charges the fee, and settles it on
+Kalshi's result. The dashboard's *Model* and *Paper trading* panels show that rule's fair value
+against the market, its edge on each side, the backtest verdict, and the forward paper P&L.
+Nothing here places real orders.
+
 ## Phase 2: backtest
 
 ```bash
@@ -140,8 +183,10 @@ the outcome is obvious, the price already reflects it.
 ## Layout
 
 ```
-recorder.py            entry point: record + serve the dashboard
-backtest.py            entry point: Phase 2 replay
+recorder.py            entry point: record + serve the dashboard + paper trade
+research.py            entry point: download real history and look for an edge
+backtest.py            entry point: replay your own recorded data
+strategies/            the researched rule the paper trader uses, and its full report
 start_recorder.bat     Windows double-click launcher
 start_recorder_phone.bat  same, with phone access on your Wi-Fi (--lan)
 kalshi_brain/
@@ -151,7 +196,11 @@ kalshi_brain/
   store.py             SQLite schema and queries
   vault.py             Obsidian notes + vault graph
   server.py            local dashboard server and JSON API
-  backtest.py          calibration, model, fee-aware strategy replay
+  backtest.py          calibration, model, fee-aware strategy replay (recorded data)
+  history.py           downloader for Kalshi one-minute quotes + Coinbase candles
+  research.py          models, walk-forward test, confidence intervals, strategy.json
+  paper.py             live paper trading (simulated; no order code exists)
+  auth.py              phone access code, sessions, lockouts
   demo.py              simulated market for --demo and the tests
   timeutil.py          US/Eastern helpers (with a fallback if tzdata is missing)
 dashboard/             index.html, style.css, app.js (no external dependencies)

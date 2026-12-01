@@ -10,8 +10,10 @@ import threading
 import webbrowser
 from pathlib import Path
 
+from .auth import Access
 from .feeds import Feeds
 from .kalshi import Kalshi
+from .paper import PaperTrader
 from .recorder import Recorder, backfill
 from .server import DashboardData, serve
 from .store import Store
@@ -60,6 +62,8 @@ def parse_args(argv=None):
                    help="let phones and tablets on the same Wi-Fi open the dashboard (same as --host 0.0.0.0)")
     p.add_argument("--host", default="127.0.0.1",
                    help="address the dashboard listens on (default 127.0.0.1 = this computer only)")
+    p.add_argument("--new-code", action="store_true",
+                   help="make a new phone access code (signs out every phone)")
     p.add_argument("--no-dashboard", action="store_true", help="record only, don't serve the dashboard")
     p.add_argument("--dashboard-only", action="store_true", help="serve the dashboard from existing data, don't record")
     p.add_argument("--open", action="store_true", help="open the dashboard in your browser")
@@ -103,19 +107,27 @@ def main(argv=None) -> int:
     if args.backfill and not args.demo:
         backfill(store, vault, kalshi, args.backfill)
 
+    strategy = data_dir / "strategy.json"
+    if not strategy.exists() and not args.demo:
+        strategy = ROOT / "strategies" / "kxbtc15m.json"  # the rule researched on real history, shipped with the repo
+    paper = PaperTrader(store, strategy, demo=args.demo)
     if not args.no_dashboard:
         host = "0.0.0.0" if args.lan else args.host
+        remote = host not in ("127.0.0.1", "localhost", "::1")
+        access = Access(args.data_dir, new_code=args.new_code) if remote else None
         try:
-            serve(DashboardData(store, vault, goal_days=args.goal_days), host=host, port=args.port)
+            serve(DashboardData(store, vault, goal_days=args.goal_days, paper=paper),
+                  host=host, port=args.port, access=access)
         except OSError as e:
             print(f"  dashboard: could not start on port {args.port} ({e}); try --port 8788")
         else:
             url = f"http://127.0.0.1:{args.port}"
             print(f"  dashboard: {url}")
-            if host not in ("127.0.0.1", "localhost"):
+            if remote:
                 phone = f"http://{lan_ip() if host == '0.0.0.0' else host}:{args.port}"
                 print(f"  on your phone (same Wi-Fi): {phone}")
-                print("             anyone on this network can view the dashboard (it is read-only).")
+                print(f"  access code: {access.pretty_code}   (phones must enter it once; "
+                      "change it with --new-code)")
                 if os.name == "nt":
                     print("             If Windows Firewall asks, allow Python on Private networks.")
             if args.open:
@@ -129,8 +141,9 @@ def main(argv=None) -> int:
                 pass
         else:
             print("Recording. Close this window or press Ctrl+C to stop.\n")
+            print(paper.describe())
             Recorder(store, vault, kalshi, feeds, interval=args.interval, final_interval=args.final_interval,
-                     print_every=args.print_every).run(stop)
+                     print_every=args.print_every, paper=paper).run(stop)
     except KeyboardInterrupt:
         print("\nRecording stopped.")
     finally:

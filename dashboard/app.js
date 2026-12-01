@@ -196,7 +196,99 @@
     $('pgSub').textContent = sub;
 
     renderFresh();
+    renderModel();
     drawLine();
+  }
+
+  // --------------------------------------------------- model + paper trading
+  const VERDICT = {
+    no_edge: ['BACKTEST: NO EDGE', 'bad'], inconclusive: ['BACKTEST: INCONCLUSIVE', 'warn'],
+    possible_edge: ['BACKTEST: POSSIBLE EDGE', 'good'], untested: ['NOT BACKTESTED YET', 'warn'],
+  };
+  const c1 = (x) => x == null ? '—' : (x >= 0 ? '+' : '−') + Math.abs(x * 100).toFixed(1) + '¢';
+  function renderModel() {
+    const sig = S.signal, st = S.strategy, pp = S.paper;
+    if (!st) { $('sigStatus').textContent = 'Paper trader is off (dashboard-only mode).'; return; }
+    const [vt, vc] = VERDICT[st.verdict] || VERDICT.untested;
+    const vtag = $('verdictTag'); vtag.textContent = vt; vtag.className = 'tag ' + vc;
+    const r = st.rule;
+    $('ruleText').textContent = `Rule: ${r.model === 'blend' ? 'blend of model + market + momentum' : 'random-walk model'}; ` +
+      `buy the cheap side when it is ≥ ${Math.round(r.edge * 100)}¢ underpriced after fees, ${r.band[0]}–${r.band[1]} s before close; one trade per window; hold to settlement.`;
+    let vtext = st.verdict_text || '';
+    const wf = st.wf || {};
+    if (wf.trades) vtext += ` Walk-forward on ${st.data ? st.data.days + ' days of' : ''} real history: ${wf.trades} trades, ` +
+      `${wf.per_contract_c >= 0 ? '+' : ''}${wf.per_contract_c.toFixed(2)}¢/contract (95% CI ${wf.ci95_c[0].toFixed(2)} to ${wf.ci95_c[1].toFixed(2)}).`;
+    $('verdictText').textContent = vtext;
+
+    const sb = $('sigStatus');
+    sb.className = 'sigbox idle';
+    if (!sig || sig.p_model == null) {
+      const msg = { no_data: 'Waiting for live quotes…', warming_up: 'Collecting 20+ minutes of prices for the volatility estimate…',
+        final_minute: 'Final minute: the settlement average is forming. No new trades.' };
+      sb.textContent = msg[sig && sig.status] || 'Waiting…';
+      ['mdlP', 'evYes', 'evNo', 'mdlSig'].forEach((id) => { $(id).textContent = '—'; });
+      $('mktP').textContent = sig && sig.p_market != null ? pct(sig.p_market) : '—';
+    } else {
+      $('mdlP').textContent = pct(sig.p_model);
+      $('mktP').textContent = pct(sig.p_market);
+      $('mdlBar').style.width = (sig.p_model * 100).toFixed(1) + '%';
+      $('mktTick').style.left = `calc(${(sig.p_market * 100).toFixed(1)}% - 1px)`;
+      const ev = (x) => `<span style="color:${x >= r.edge ? COL.up : x >= 0 ? COL.text : COL.dim}">${c1(x)}</span>`;
+      $('evYes').innerHTML = ev(sig.ev_yes);
+      $('evNo').innerHTML = ev(sig.ev_no);
+      $('mdlSig').textContent = sig.sigma ? usd(sig.sigma * 30, 0) : '—';
+      const lines = {
+        traded: () => { sb.className = 'sigbox trade'; return `Paper position this window: ${String(sig.traded_side).toUpperCase()} @ ${cents(sig.traded_price)}`; },
+        waiting: () => `Outside the rule's time band (${r.band[0]}–${r.band[1]} s before close). Best now: ${sig.best_side.toUpperCase()} ${c1(sig.best_ev)}.`,
+        no_edge: () => `No trade: best edge ${c1(sig.best_ev)} on ${sig.best_side.toUpperCase()} is below the ${Math.round(r.edge * 100)}¢ threshold.`,
+      };
+      sb.textContent = (lines[sig.status] || (() => sig.status))();
+    }
+
+    // paper results
+    if (pp) {
+      $('ppPnl').textContent = pp.trades ? (pp.pnl >= 0 ? '+' : '−') + usd(Math.abs(pp.pnl)) : '$0.00';
+      $('ppPnl').style.color = pp.pnl > 0 ? COL.up : pp.pnl < 0 ? COL.down : COL.white;
+      $('ppFees').textContent = `fees ${usd(pp.fees)}`;
+      $('ppTrades').textContent = pp.trades;
+      $('ppOpen').textContent = `${pp.open} open`;
+      $('ppWin').textContent = pp.trades ? pct(pp.wins / pp.trades) : '—';
+      $('ppWinSub').textContent = `${pp.wins} of ${pp.trades}`;
+      $('ppPer').textContent = pp.per_contract_c == null ? '—' : (pp.per_contract_c >= 0 ? '+' : '−') + Math.abs(pp.per_contract_c).toFixed(2) + '¢';
+      $('paperTag').textContent = st.demo ? 'SIMULATED MARKET' : 'FORWARD TEST · LIVE DATA';
+      const head = '<div class="prow head"><span>TIME</span><span>WIN</span><span>SIDE</span><span class="r">MODEL</span><span class="r">EDGE</span><span class="r">PRICE</span><span class="r">RESULT</span></div>';
+      const rows = pp.recent.map((t) => {
+        const res = t.result == null ? '<span class="r">open</span>' :
+          `<span class="r ${t.pnl >= 0 ? 'pos' : 'neg'}">${t.pnl >= 0 ? '+' : '−'}${usd(Math.abs(t.pnl))}</span>`;
+        return `<div class="prow"><span>${etHMS(t.ts)}</span><span>${mmss(t.secs_left)}</span>` +
+          `<span><span class="badge ${t.side === 'yes' ? 'up' : 'down'}">${t.side.toUpperCase()}</span></span>` +
+          `<span class="r">${pct(t.side === 'yes' ? t.p_model : 1 - t.p_model)}</span><span class="r">${c1(t.edge)}</span>` +
+          `<span class="r">${cents(t.price)}</span>${res}</div>`;
+      });
+      $('ptrades').innerHTML = rows.length ? head + rows.join('') : '<div class="empty-note">No paper trades yet. The rule only trades when it sees enough edge.</div>';
+      drawEquity(pp.curve);
+    }
+  }
+
+  function drawEquity(curve) {
+    const { ctx, w, h } = fit($('equity'));
+    ctx.clearRect(0, 0, w, h);
+    ctx.font = `10px ${MONO}`;
+    if (!curve || curve.length < 2) {
+      ctx.fillStyle = COL.dim; ctx.fillText('Equity curve appears after two settled paper trades.', 6, h / 2);
+      return;
+    }
+    const vals = curve.map((p) => p[1]);
+    const lo = Math.min(0, ...vals), hi = Math.max(0, ...vals), span = (hi - lo) || 1;
+    const X = (i) => 6 + i / (curve.length - 1) * (w - 70);
+    const Y = (v) => 8 + (hi - v) / span * (h - 16);
+    ctx.strokeStyle = COL.faint; ctx.setLineDash([3, 3]);
+    ctx.beginPath(); ctx.moveTo(6, Y(0)); ctx.lineTo(w - 64, Y(0)); ctx.stroke(); ctx.setLineDash([]);
+    const last = vals[vals.length - 1], c = last >= 0 ? COL.up : COL.down;
+    ctx.strokeStyle = c; ctx.lineWidth = 1.6; ctx.beginPath();
+    vals.forEach((v, i) => (i ? ctx.lineTo(X(i), Y(v)) : ctx.moveTo(X(i), Y(v))));
+    ctx.stroke();
+    ctx.fillStyle = c; ctx.fillText((last >= 0 ? '+' : '−') + usd(Math.abs(last)), w - 60, Y(last) + 3);
   }
 
   function tickClock() {
@@ -816,6 +908,7 @@
     resizeTimer = setTimeout(() => { layoutSpiral(); if (S) drawLine(); }, 80);
   }).observe(document.querySelector('.grid'));
 
+  $('signOut').hidden = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
   setInterval(tickClock, 250);
   tickClock();
   poll();

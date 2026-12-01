@@ -20,8 +20,9 @@ FINAL_STRETCH = 70.0  # sample faster when the 60 s settlement average is being 
 class Recorder:
     def __init__(self, store: Store, vault: Vault, kalshi, feeds, *, interval: float = 2.0,
                  final_interval: float = 1.0, print_every: float = 30.0,
-                 out: Callable[[str], None] = print, clock: Callable[[], float] = time.time):
+                 out: Callable[[str], None] = print, clock: Callable[[], float] = time.time, paper=None):
         self.store, self.vault, self.kalshi, self.feeds = store, vault, kalshi, feeds
+        self.paper = paper
         self.interval, self.final_interval, self.print_every = interval, final_interval, print_every
         self.out, self.clock = out, clock
         self.last_market: Market | None = None
@@ -82,6 +83,11 @@ class Recorder:
         self.store.insert_tick(ts, prices, si, ok, market, quotes_fresh=fresh)
         if market is not None:
             self.store.see_window(market, ts, quotes_fresh=fresh)
+        if self.paper is not None:
+            try:
+                self.paper.on_tick(ts, market, fresh, si)
+            except Exception:  # the paper trader must never stop the recording
+                self._warn("paper", "paper trader error (recording continues):\n" + traceback.format_exc(), every=300)
 
         for w in self.store.windows_to_finalize(ts):
             self._finalize(w["ticker"], ts)
@@ -128,6 +134,8 @@ class Recorder:
             w = self.store.set_settlement(w["ticker"], m.result, m.settle_value, now)
             self.vault.write_window(w)
             self._write_day(w)
+            if self.paper is not None:
+                self.paper.settle(m.ticker, m.result)
             official = official_result({"kalshi_result": m.result})
             if w.get("standin_result") is None:
                 verdict = "stand-in missed (no last-minute samples)"
