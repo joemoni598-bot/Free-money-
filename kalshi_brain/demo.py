@@ -58,10 +58,12 @@ def _tick(p: float) -> float:
 
 class SimWorld:
     def __init__(self, start_price: float, start_ts: float, rng: random.Random, market_sigma: float = SIGMA,
-                 drift: float = 0.0):
+                 drift: float = 0.0, quote_lag: float = 0.0, naive_final: bool = False):
         self.rng = rng
         self.market_sigma = market_sigma  # the volatility the simulated market prices with
         self.drift = drift  # $ per second; the simulated market ignores it, like a market pricing no trend
+        self.quote_lag = quote_lag  # seconds: quotes reflect the price this long ago (a slow market)
+        self.naive_final = naive_final  # final minute priced from spot alone, ignoring the locked-in average
         self.price, self.ts = start_price, start_ts
         self.hist: deque[tuple[float, float]] = deque(maxlen=20000)
         self.hist.append((start_ts, start_price))
@@ -94,14 +96,27 @@ class SimWorld:
         open_ts = math.floor(now / WINDOW) * WINDOW
         close_ts = open_ts + WINDOW
         target = self.target_for(open_ts)
-        left = close_ts - now
-        seen = [q for t, q in self.hist if close_ts - 60 <= t <= now] if left < 60 else []
-        obs = sum(seen) / len(seen) if seen else None
-        fy = fair_yes(p, target, left, self.market_sigma, obs) + self.rng.gauss(0, 0.01)
+        tq = now - self.quote_lag
+        if self.quote_lag:
+            p = next((q for t, q in reversed(self.hist) if t <= tq), p)
+        left = close_ts - tq
+        if self.naive_final and left < 60:
+            fy = phi((p - target) / (self.market_sigma * math.sqrt(max(left, 0.5))))
+        else:
+            seen = [q for t, q in self.hist if close_ts - 60 <= t <= tq] if left < 60 else []
+            obs = sum(seen) / len(seen) if seen else None
+            fy = fair_yes(p, target, left, self.market_sigma, obs)
+        # quote noise on the log-odds scale: about 1c around 50c, shrinking toward 0c and 100c the way
+        # real quotes do (adding a flat 1c and clipping at 99.9c would make near-certain outcomes too cheap)
+        fy = min(1 - 1e-9, max(1e-9, fy))
+        fy = 1 / (1 + math.exp(-(math.log(fy / (1 - fy)) + self.rng.gauss(0, 0.04))))
         half = 0.005 if 0.1 <= fy <= 0.9 else 0.0005
         yb, ya = _tick(fy - half), _tick(fy + half)
-        if ya <= yb:
-            ya = _tick(yb + (0.01 if 0.1 <= yb <= 0.9 else 0.001))
+        if ya <= yb:  # keep a one-tick spread, stepping the bid down near 99.9c
+            step = 0.01 if 0.1 <= yb <= 0.9 else 0.001
+            ya = _tick(yb + step)
+            if ya <= yb:
+                yb = _tick(ya - step)
         return Market(ticker_for(close_ts), ticker_for(close_ts).rsplit("-", 1)[0], "active", open_ts, close_ts,
                       target, yb, ya, _tick(1 - ya), _tick(1 - yb), yb, "", None)
 

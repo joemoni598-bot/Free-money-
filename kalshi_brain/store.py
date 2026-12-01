@@ -18,7 +18,8 @@ CREATE TABLE IF NOT EXISTS ticks (
     ticker    TEXT,
     target    REAL,
     yes_bid   REAL, yes_ask REAL, no_bid REAL, no_ask REAL,   -- dollars (0-1)
-    secs_left REAL
+    secs_left REAL,
+    yes_bid_size REAL, yes_ask_size REAL                       -- contracts at the best bid / ask
 );
 CREATE INDEX IF NOT EXISTS ix_ticks_ts ON ticks(ts);
 
@@ -69,6 +70,10 @@ class Store:
         conn = self.conn
         conn.execute("PRAGMA journal_mode=WAL")
         conn.executescript(SCHEMA)
+        cols = {r[1] for r in conn.execute("PRAGMA table_info(ticks)")}
+        for col in ("yes_bid_size", "yes_ask_size"):  # databases recorded by earlier versions
+            if col not in cols:
+                conn.execute(f"ALTER TABLE ticks ADD COLUMN {col} REAL")
         conn.commit()
 
     @property
@@ -102,13 +107,15 @@ class Store:
         q = quotes_fresh and m is not None
         self.conn.execute(
             "INSERT INTO ticks(ts, coinbase, kraken, bitstamp, standin, feeds, ticker, target,"
-            " yes_bid, yes_ask, no_bid, no_ask, secs_left) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            " yes_bid, yes_ask, no_bid, no_ask, secs_left, yes_bid_size, yes_ask_size)"
+            " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (
                 ts, *(prices.get(n) for n in FEED_NAMES), standin, feeds_ok,
                 m.ticker if m else None, m.target if m else None,
                 m.yes_bid if q else None, m.yes_ask if q else None,
                 m.no_bid if q else None, m.no_ask if q else None,
                 m.secs_left(ts) if m else None,
+                m.yes_bid_size if q else None, m.yes_ask_size if q else None,
             ),
         )
         if commit:

@@ -111,6 +111,42 @@
     <div class="ptrades" id="ptrades"></div>
   </section>
 
+  <section class="card fm">
+    <div class="head"><h2><i class="dot"></i>FINAL MINUTE · LOCKED-IN AVERAGE vs MARKET</h2><span class="tag" id="fmTag">—</span></div>
+    <div class="lockbar" aria-hidden="true"><span id="fmLock"></span></div>
+    <div class="lockcap" id="fmLockCap">—</div>
+    <dl class="kv">
+      <dt>Locked-in average</dt><dd id="fmAvg">—</dd>
+      <dt>Projected settle</dt><dd id="fmProj">—</dd>
+      <dt>Target</dt><dd id="fmTarget">—</dd>
+      <dt>Up: fair · market</dt><dd id="fmProbs">—</dd>
+      <dt>Best edge after fee</dt><dd id="fmEdge">—</dd>
+    </dl>
+    <div class="sigbox idle" id="fmStatus">—</div>
+    <div class="tiles three">
+      <div class="tile"><label>PAPER TRADES</label><b id="fmN">—</b><small id="fmOpen">&nbsp;</small></div>
+      <div class="tile"><label>WIN RATE</label><b id="fmWin">—</b><small id="fmWinSub">&nbsp;</small></div>
+      <div class="tile"><label>PAPER P&amp;L</label><b id="fmPnl">—</b><small id="fmPer">&nbsp;</small></div>
+    </div>
+    <div class="ptrades" id="fmTrades"></div>
+    <p class="explain" id="fmVerdict">&nbsp;</p>
+  </section>
+
+  <section class="card lag">
+    <div class="head"><h2><i class="dot"></i>LAG METER · HOW FAR KALSHI TRAILS BITCOIN</h2><span class="tag" id="lagTag">—</span></div>
+    <canvas id="lagChart"></canvas>
+    <div class="legend">
+      <span><i style="background:var(--teal)"></i>fair value from Bitcoin</span><span><i style="background:var(--gold)"></i>Kalshi price</span><span>last 5 minutes</span>
+    </div>
+    <dl class="kv">
+      <dt>Gap now (fair − market)</dt><dd id="lagGap">—</dd>
+      <dt>Measured lag</dt><dd id="lagLag">—</dd>
+      <dt>3¢ gap closed in 5 s</dt><dd id="lagClose">—</dd>
+      <dt>Speed test</dt><dd id="lagTest">—</dd>
+    </dl>
+    <p class="explain" id="lagVerdict">&nbsp;</p>
+  </section>
+
   <section class="card vault">
     <div class="head"><h2><i class="dot"></i>RECORDING · YOUR VAULT, LIVE · ONE SPIRAL LOOP PER DAY, MIDNIGHT AT THE TOP · CLICK A DOT TO OPEN THE NOTE</h2><span class="tag" id="vaultTag">— NOTES · — LINKS · OBSIDIAN VAULT</span></div>
     <div class="vault-body">

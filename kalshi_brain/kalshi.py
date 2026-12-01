@@ -59,6 +59,8 @@ class Market:
     last: float | None
     result: str  # 'yes' | 'no' | '' while open
     settle_value: float | None  # expiration_value: the 60 s BRTI average at close
+    yes_bid_size: float | None = None  # contracts resting at the best bid / ask
+    yes_ask_size: float | None = None
 
     @property
     def settled(self) -> bool:
@@ -83,6 +85,8 @@ def parse_market(m: dict) -> Market:
         last=_dollars(m, "last_price"),
         result=(m.get("result") or "").lower(),
         settle_value=_float(m.get("expiration_value")),
+        yes_bid_size=_float(m.get("yes_bid_size_fp")),
+        yes_ask_size=_float(m.get("yes_ask_size_fp")),
     )
 
 

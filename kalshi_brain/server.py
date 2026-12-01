@@ -38,8 +38,8 @@ def _downsample(rows: list, max_points: int) -> list:
 
 
 class DashboardData:
-    def __init__(self, store: Store, vault: Vault, goal_days: int = 7, paper=None):
-        self.store, self.vault, self.goal_days, self.paper = store, vault, goal_days, paper
+    def __init__(self, store: Store, vault: Vault, goal_days: int = 7, paper=None, edges=None):
+        self.store, self.vault, self.goal_days, self.paper, self.edges = store, vault, goal_days, paper, edges
 
     def state(self, now: float | None = None) -> dict:
         now = time.time() if now is None else now
@@ -112,6 +112,7 @@ class DashboardData:
             "signal": self.paper.signal if self.paper else None,
             "paper": self.paper.summary() if self.paper else None,
             "strategy": self.paper.strategy_info() if self.paper else None,
+            "edges": self.edges.state() if self.edges else None,
         }
 
     def scoreboard(self) -> dict:

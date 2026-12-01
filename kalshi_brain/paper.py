@@ -37,6 +37,45 @@ DEFAULT_STRATEGY = {
 }
 
 
+PAPER_TABLES = ("paper_trades", "paper_final_minute")  # fixed names, never user input
+
+
+def settle_trade(conn, table: str, ticker: str, result: str) -> tuple[bool, float] | None:
+    """Settle the open paper trade for a window. Returns (won, pnl) or None."""
+    assert table in PAPER_TABLES
+    row = conn.execute(f"SELECT id, side, price, contracts, fee FROM {table} WHERE ticker=? AND result IS NULL",
+                       (ticker,)).fetchone()
+    if not row or result not in ("yes", "no"):
+        return None
+    won = row["side"] == result
+    pnl = row["contracts"] * ((1.0 if won else 0.0) - row["price"]) - row["fee"]
+    conn.execute(f"UPDATE {table} SET result=?, pnl=?, settled_at=? WHERE id=?", (result, pnl, time.time(), row["id"]))
+    conn.commit()
+    return won, pnl
+
+
+def summarize_trades(conn, table: str) -> dict:
+    assert table in PAPER_TABLES
+    rows = [dict(r) for r in conn.execute(f"SELECT * FROM {table} ORDER BY ts")]
+    done = [r for r in rows if r["result"]]
+    eq, curve = 0.0, []
+    for r in done:
+        eq += r["pnl"]
+        curve.append([r["settled_at"] or r["ts"], round(eq, 2)])
+    contracts = sum(r["contracts"] for r in done)
+    return {
+        "trades": len(done),
+        "open": len(rows) - len(done),
+        "wins": sum(1 for r in done if r["side"] == r["result"]),
+        "pnl": sum(r["pnl"] for r in done),
+        "fees": sum(r["fee"] for r in done),
+        "per_contract_c": 100 * sum(r["pnl"] for r in done) / contracts if contracts else None,
+        "curve": curve[-500:],
+        "recent": [{k: r[k] for k in ("ticker", "ts", "secs_left", "side", "price", "contracts", "p_model",
+                                      "p_market", "edge", "result", "pnl")} for r in rows[-12:]][::-1],
+    }
+
+
 class PaperTrader:
     def __init__(self, store, strategy_path: Path | None, demo: bool = False, out=print):
         self.store, self.out, self.demo = store, out, demo
@@ -154,19 +193,12 @@ class PaperTrader:
         return sig
 
     def settle(self, ticker: str, result: str) -> None:
-        row = self.store.conn.execute(
-            "SELECT id, side, price, contracts, fee FROM paper_trades WHERE ticker=? AND result IS NULL", (ticker,)
-        ).fetchone()
-        if not row or result not in ("yes", "no"):
-            return
-        won = row["side"] == result
-        pnl = row["contracts"] * ((1.0 if won else 0.0) - row["price"]) - row["fee"]
-        self.store.conn.execute("UPDATE paper_trades SET result=?, pnl=?, settled_at=? WHERE id=?",
-                                (result, pnl, time.time(), row["id"]))
-        self.store.conn.commit()
-        self._summary = (0.0, None)
-        self.out(f"{hms(time.time())}   PAPER {'WIN ' if won else 'LOSS'} {ticker}: {pnl:+.2f} "
-                 f"(paper total {self.summary()['pnl']:+.2f})")
+        done = settle_trade(self.store.conn, "paper_trades", ticker, result)
+        if done:
+            self._summary = (0.0, None)
+            won, pnl = done
+            self.out(f"{hms(time.time())}   PAPER {'WIN ' if won else 'LOSS'} {ticker}: {pnl:+.2f} "
+                     f"(paper total {self.summary()['pnl']:+.2f})")
 
     def settle_pending(self) -> None:
         for r in self.store.conn.execute(
@@ -178,24 +210,7 @@ class PaperTrader:
     def summary(self) -> dict:
         if time.time() - self._summary[0] < 5 and self._summary[1]:
             return self._summary[1]
-        rows = [dict(r) for r in self.store.conn.execute("SELECT * FROM paper_trades ORDER BY ts")]
-        done = [r for r in rows if r["result"]]
-        eq, curve = 0.0, []
-        for r in done:
-            eq += r["pnl"]
-            curve.append([r["settled_at"] or r["ts"], round(eq, 2)])
-        contracts = sum(r["contracts"] for r in done)
-        s = {
-            "trades": len(done),
-            "open": len(rows) - len(done),
-            "wins": sum(1 for r in done if r["side"] == r["result"]),
-            "pnl": sum(r["pnl"] for r in done),
-            "fees": sum(r["fee"] for r in done),
-            "per_contract_c": 100 * sum(r["pnl"] for r in done) / contracts if contracts else None,
-            "curve": curve[-500:],
-            "recent": [{k: r[k] for k in ("ticker", "ts", "secs_left", "side", "price", "contracts", "p_model",
-                                          "p_market", "edge", "result", "pnl")} for r in rows[-12:]][::-1],
-        }
+        s = summarize_trades(self.store.conn, "paper_trades")
         self._summary = (time.time(), s)
         return s
 

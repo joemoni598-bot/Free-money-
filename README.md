@@ -46,6 +46,7 @@ The goal on the dashboard is 7 days (672 windows), so turn off sleep on that com
 |---|---|
 | `python recorder.py --lan` | Also let your phone open the dashboard with an access code (see [On your phone](#on-your-phone)) |
 | `python research.py --download 60` | Download about 60 days of real market history and look for an edge (see [Looking for an edge](#looking-for-an-edge)) |
+| `python edges.py` | After about a week of recording: final-minute analyzer + lag meter (see [below](#final-minute-analyzer-and-lag-meter)) |
 | `python recorder.py --demo --open` | Preview the dashboard with a week of **simulated** data (clearly badged, kept in `data/demo/`) |
 | `python recorder.py --backfill 7` | Before recording, import the last 7 days of official Kalshi results. These have no stand-in or quote data, so they fill the history panels but not the stand-in stats |
 | `python recorder.py --dashboard-only` | Serve the dashboard from existing data without recording |
@@ -195,6 +196,62 @@ Kalshi's result. The dashboard's *Model* and *Paper trading* panels show that ru
 against the market, its edge on each side, the backtest verdict, and the forward paper P&L.
 Nothing here places real orders.
 
+## Final-minute analyzer and lag meter
+
+Two more places an edge could hide, which minute-level history can't show. Both run on
+**your own recording**, so they need about a week of it (100+ settled windows) before they
+give a verdict:
+
+```bash
+python edges.py           # on Windows: py edges.py
+```
+
+This writes `data/final_minute.json`, `data/lag_meter.json` and `data/edges_report.txt`.
+Restart the recorder afterwards so the dashboard and the final-minute paper trader use the
+results.
+
+**Final-minute analyzer.** Kalshi settles on the average of the last 60 seconds. At 30 seconds
+left, half of that average is already fixed, so the outcome is more certain than the spot price
+suggests. Using the recorder's one-second samples, it:
+
+1. Computes the fair chance of Up from the locked-in average plus the spot price. It also
+   allows for the typical gap between the stand-in and Kalshi's official settle, measured
+   from earlier windows.
+2. Compares that with Kalshi's price, second by second, and shows which one reads each
+   15-second slice of the final minute better.
+3. Tests a rule: buy the first time inside a time band (for example 25–5 s before the close)
+   that the fair value beats the ask by a threshold after Kalshi's fee. The band and threshold
+   are picked on the earlier half of your windows and scored on the later half. It's scored
+   again with the fill one second later, and reports whether enough contracts were offered at
+   that price.
+
+The recorder paper-trades this rule live, at most once per window. The *Final minute* panel
+shows how much of the average is locked in, the projected settle, fair value vs market, and the
+paper results.
+
+**Lag meter.** It rebuilds, on a one-second grid, the fair value implied by Bitcoin and Kalshi's
+own price, then reports:
+
+1. **The lag:** the delay that best lines up Bitcoin-driven moves with Kalshi's moves.
+2. **Catch-up:** how much of a 3¢ disagreement Kalshi closes within 2–30 seconds.
+3. **A speed test:** buy when the gap beats the fee, filled 1 s later (and 3 s later as a
+   stress test), held to settlement. Since luck from holding to settlement swamps a few-cent
+   edge, it also prints the model's estimated edge at the moment of the fill.
+
+The *Lag meter* panel draws fair value against Kalshi's price for the last five minutes. Sampling
+every 1–2 s over home internet can't see lags under about a second.
+
+**Both tools use the same honesty rules as the research.** Settings come from earlier windows
+only and are scored on later ones. The 95% range resamples trades, so a short recording gets an
+honestly wide range. The verdict can't be "possible edge" with fewer than 30 trades or when the
+trades are almost all on one side. Tests run each tool against simulated markets:
+
+| Simulated market | Required result |
+|---|---|
+| Fair | No edge |
+| Ignores the locked-in average | Final-minute edge detected |
+| Quotes 4 s behind Bitcoin | Lag measured as about 4 s, and the gap closes within seconds |
+
 ## Phase 2: backtest
 
 ```bash
@@ -220,6 +277,7 @@ the outcome is obvious, the price already reflects it.
 recorder.py            entry point: record + serve the dashboard + paper trade
 research.py            entry point: download real history and look for an edge
 backtest.py            entry point: replay your own recorded data
+edges.py               entry point: final-minute analyzer + lag meter on your recording
 strategies/            the researched rule the paper trader uses, and its full report
 start_recorder.bat     Windows double-click launcher
 start_recorder_phone.bat  same, with phone access on your Wi-Fi (--lan)
@@ -235,6 +293,10 @@ kalshi_brain/
   history.py           downloader for Kalshi one-minute quotes + Coinbase candles
   research.py          models, walk-forward test, confidence intervals, strategy.json
   paper.py             live paper trading (simulated; no order code exists)
+  fairvalue.py         fair value incl. the locked-in final-minute average; recorded-data loader
+  finalminute.py       final-minute analyzer
+  lagmeter.py          lag meter
+  live_edges.py        live final-minute paper trading + fair-vs-market series
   auth.py              phone access code, sessions, lockouts
   demo.py              simulated market for --demo and the tests
   timeutil.py          US/Eastern helpers (with a fallback if tzdata is missing)

@@ -13,6 +13,7 @@ from pathlib import Path
 from .auth import Access
 from .feeds import Feeds
 from .kalshi import Kalshi
+from .live_edges import LiveEdges
 from .paper import PaperTrader
 from .recorder import Recorder, backfill
 from .server import DashboardData, serve
@@ -111,12 +112,13 @@ def main(argv=None) -> int:
     if not strategy.exists() and not args.demo:
         strategy = ROOT / "strategies" / "kxbtc15m.json"  # the rule researched on real history, shipped with the repo
     paper = PaperTrader(store, strategy, demo=args.demo)
+    edges = LiveEdges(store, data_dir, sigma_fn=paper.sigma)
     if not args.no_dashboard:
         host = "0.0.0.0" if args.lan else args.host
         remote = host not in ("127.0.0.1", "localhost", "::1")
         access = Access(args.data_dir, new_code=args.new_code) if remote else None
         try:
-            serve(DashboardData(store, vault, goal_days=args.goal_days, paper=paper),
+            serve(DashboardData(store, vault, goal_days=args.goal_days, paper=paper, edges=edges),
                   host=host, port=args.port, access=access)
         except OSError as e:
             print(f"  dashboard: could not start on port {args.port} ({e}); try --port 8788")
@@ -143,7 +145,7 @@ def main(argv=None) -> int:
             print("Recording. Close this window or press Ctrl+C to stop.\n")
             print(paper.describe())
             Recorder(store, vault, kalshi, feeds, interval=args.interval, final_interval=args.final_interval,
-                     print_every=args.print_every, paper=paper).run(stop)
+                     print_every=args.print_every, paper=paper, edges=edges).run(stop)
     except KeyboardInterrupt:
         print("\nRecording stopped.")
     finally:

@@ -197,7 +197,108 @@
 
     renderFresh();
     renderModel();
+    renderEdges();
     drawLine();
+  }
+
+  // ------------------------------------------- final minute + lag meter
+  const TOOL_VERDICT = {
+    not_enough_data: ['NOT ENOUGH DATA YET', 'warn'], no_edge: ['NO EDGE', 'bad'], inconclusive: ['INCONCLUSIVE', 'warn'],
+    one_sided: ['TREND BET ONLY', 'warn'], possible_edge: ['POSSIBLE EDGE', 'good'],
+  };
+  function toolTag(id, brief) {
+    const [t, c] = brief ? (TOOL_VERDICT[brief.verdict] || ['NOT RUN YET', 'warn']) : ['NOT RUN YET', 'warn'];
+    const el = $(id); el.textContent = t; el.className = 'tag ' + c;
+  }
+  function toolText(brief, what) {
+    if (!brief) return `Not analyzed yet. After about a week of recording, run "py edges.py" (Mac: python3 edges.py), then restart the recorder.`;
+    let t = brief.verdict_text || '';
+    if (brief.trades) t += ` ${what}: ${brief.trades} trades on later windows, ${brief.per_contract_c >= 0 ? '+' : ''}${brief.per_contract_c.toFixed(2)}¢/contract (95% range ${brief.ci95_c[0].toFixed(1)} to ${brief.ci95_c[1].toFixed(1)}).`;
+    return t + (brief.windows != null ? ` Based on ${brief.windows} recorded windows.` : '');
+  }
+  function renderEdges() {
+    const E = S.edges;
+    if (!E) { $('fmStatus').textContent = 'Off in dashboard-only mode.'; return; }
+    const sig = E.signal || {}, fmB = E.final_minute, lagB = E.lag;
+    toolTag('fmTag', fmB); toolTag('lagTag', lagB);
+    $('fmVerdict').textContent = toolText(fmB, 'Final-minute rule');
+    $('lagVerdict').textContent = toolText(lagB, 'Speed test');
+
+    const L = sig.L;
+    const locked = sig.locked || 0;
+    $('fmLock').style.width = (locked * 100).toFixed(1) + '%';
+    $('fmLockCap').textContent = L == null ? '—' : L > 60
+      ? `The settlement average starts forming at 1:00 left (${mmss(L - 60)} from now).`
+      : `${Math.round(locked * 100)}% of the settlement average is locked in · ${Math.max(0, Math.round(L))} s left`;
+    $('fmAvg').textContent = sig.locked_avg != null ? usd(sig.locked_avg) : '—';
+    $('fmProj').textContent = sig.projected != null ? usd(sig.projected) + (sig.err ? `  ± ${usd(sig.err, 0)} feed gap` : '') : '—';
+    $('fmTarget').textContent = sig.target != null ? usd(sig.target) : '—';
+    $('fmProbs').textContent = sig.fair != null ? `${pct(sig.fair)} · ${pct(sig.market)}` : '—';
+    $('fmEdge').innerHTML = sig.best_ev != null
+      ? `<span style="color:${sig.best_ev >= (sig.threshold || 0.02) ? COL.up : COL.dim}">${sig.best_side.toUpperCase()} ${c1(sig.best_ev)}</span>` : '—';
+    const band = sig.band || [5, 25], th = Math.round((sig.threshold || 0.02) * 1000) / 10;
+    const st = $('fmStatus'); st.className = 'sigbox idle';
+    const msgs = {
+      no_data: 'Waiting for live quotes…', warming_up: 'Collecting 20+ minutes of prices for the volatility estimate…',
+      before_final_minute: `Watching. Final-minute paper trades happen ${band[1]}–${band[0]} s before the close.`,
+      outside_band: `In the final minute. The rule trades only ${band[1]}–${band[0]} s before the close.`,
+      closing: 'Last seconds of the window: no new trades.',
+      no_gap: `No trade: best edge ${c1(sig.best_ev)} is below the ${th}¢ threshold.`,
+    };
+    if (sig.status === 'traded') { st.className = 'sigbox trade'; st.textContent = `Final-minute paper position: ${String(sig.traded_side).toUpperCase()} @ ${cents(sig.traded_price)}`; }
+    else st.textContent = msgs[sig.status] || '—';
+
+    const pp = E.paper;
+    if (pp) {
+      $('fmN').textContent = pp.trades; $('fmOpen').textContent = `${pp.open} open`;
+      $('fmWin').textContent = pp.trades ? pct(pp.wins / pp.trades) : '—'; $('fmWinSub').textContent = `${pp.wins} of ${pp.trades}`;
+      $('fmPnl').textContent = pp.trades ? (pp.pnl >= 0 ? '+' : '−') + usd(Math.abs(pp.pnl)) : '$0.00';
+      $('fmPnl').style.color = pp.pnl > 0 ? COL.up : pp.pnl < 0 ? COL.down : COL.white;
+      $('fmPer').textContent = pp.per_contract_c == null ? 'per contract —' : `${pp.per_contract_c >= 0 ? '+' : '−'}${Math.abs(pp.per_contract_c).toFixed(2)}¢ per contract`;
+      $('fmTrades').innerHTML = pp.recent.slice(0, 5).map((t) =>
+        `<div class="prow"><span>${etHMS(t.ts)}</span><span>${Math.round(t.secs_left)}s</span>` +
+        `<span><span class="badge ${t.side === 'yes' ? 'up' : 'down'}">${t.side.toUpperCase()}</span></span>` +
+        `<span class="r">${pct(t.side === 'yes' ? t.p_model : 1 - t.p_model)}</span><span class="r">${c1(t.edge)}</span>` +
+        `<span class="r">${cents(t.price)}</span>` +
+        (t.result == null ? '<span class="r">open</span>' : `<span class="r ${t.pnl >= 0 ? 'pos' : 'neg'}">${t.pnl >= 0 ? '+' : '−'}${usd(Math.abs(t.pnl))}</span>`) +
+        '</div>').join('') || '<div class="empty-note">No final-minute paper trades yet.</div>';
+    }
+
+    $('lagGap').innerHTML = sig.gap != null
+      ? `<span style="color:${Math.abs(sig.gap) >= 0.03 ? COL.gold : COL.text}">${c1(sig.gap)}</span>` : '—';
+    const ready = lagB && lagB.verdict && lagB.verdict !== 'not_enough_data';
+    $('lagLag').textContent = ready && lagB.lag_s != null ? `${lagB.lag_s >= 0 ? '+' : ''}${lagB.lag_s} s` : 'after about a week of recording';
+    $('lagClose').textContent = ready && lagB.share_closed_5s != null ? pct(lagB.share_closed_5s, 0) : '—';
+    $('lagTest').textContent = ready && lagB.trades ? `${lagB.per_contract_c >= 0 ? '+' : ''}${lagB.per_contract_c.toFixed(2)}¢/contract` : '—';
+    drawLag(E.series || []);
+  }
+
+  function drawLag(pts) {
+    const { ctx, w, h } = fit($('lagChart'));
+    ctx.clearRect(0, 0, w, h);
+    ctx.font = `10px ${MONO}`;
+    if (pts.length < 3) { ctx.fillStyle = COL.dim; ctx.fillText('Waiting for live samples…', 8, h / 2); return; }
+    const t1 = pts[pts.length - 1][0], t0 = t1 - 300;
+    let lo = 1, hi = 0;
+    for (const [, f, m] of pts) { lo = Math.min(lo, f, m); hi = Math.max(hi, f, m); }
+    const pad = Math.max((hi - lo) * 0.15, 0.02); lo = Math.max(0, lo - pad); hi = Math.min(1, hi + pad);
+    const padR = 44;
+    const X = (t) => 4 + (t - t0) / 300 * (w - 8 - padR);
+    const Y = (v) => 6 + (hi - v) / (hi - lo) * (h - 18);
+    for (let i = 0; i <= 3; i++) {
+      const v = lo + (hi - lo) * i / 3, y = Math.round(Y(v)) + 0.5;
+      ctx.strokeStyle = COL.line; ctx.beginPath(); ctx.moveTo(4, y); ctx.lineTo(w - padR, y); ctx.stroke();
+      ctx.fillStyle = COL.dim; ctx.fillText(Math.round(v * 100) + '%', w - padR + 6, y + 3);
+    }
+    const line = (k, color, width) => {
+      ctx.strokeStyle = color; ctx.lineWidth = width; ctx.beginPath();
+      pts.forEach((p, i) => (i ? ctx.lineTo(X(p[0]), Y(p[k])) : ctx.moveTo(X(p[0]), Y(p[k]))));
+      ctx.stroke();
+    };
+    line(2, COL.gold, 1.6);
+    line(1, COL.teal, 1.6);
+    ctx.lineWidth = 1;
+    ctx.fillStyle = COL.dim; ctx.fillText('−5 min', 4, h - 2); ctx.fillText('now', w - padR - 20, h - 2);
   }
 
   // --------------------------------------------------- model + paper trading
