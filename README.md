@@ -52,12 +52,32 @@ The goal on the dashboard is 7 days (672 windows), so turn off sleep on that com
 | `python recorder.py --dashboard-only` | Serve the dashboard from existing data without recording |
 | `python recorder.py --no-dashboard` | Record only |
 | `python backtest.py` | Phase 2: replay recorded data and look for an edge after fees |
+| `python obsidian.py check` | Check that the Obsidian CLI can reach the vault (see [Obsidian CLI](#obsidian-cli)) |
 | `python -m unittest discover -s tests` | Run the tests |
 
 Data lives in `./data` (change it with `--data-dir`):
 
 - `data/kalshi_brain.db`: SQLite, with one row per sample (`ticks`) and one per window (`windows`). It grows by about 40 MB per week.
 - `data/vault/`: open this folder in Obsidian (*Open folder as vault*). It holds `Windows/2026-11-17 0000.md` (one note per window), `Days/2026-11-17.md`, and the hub notes `Up`, `Down`, `KXBTC15M` and `Recorder`. Anything you write **below the marker line** in a generated note is kept when the recorder updates it. Your own notes show up on the dashboard as "Your notes".
+
+### Obsidian CLI
+
+`obsidian.py` drives the vault through the official Obsidian command-line interface. It needs
+Obsidian 1.12 or newer **running on the same computer**, with *Settings → General → Command line
+interface* turned on, and `data/vault` opened once with *Open folder as vault*. The recorder
+doesn't need any of this; it keeps writing plain files either way.
+
+| Command | What it does |
+|---|---|
+| `python obsidian.py check` | Finds the CLI, checks that Obsidian answers and that it can read the vault |
+| `python obsidian.py open` | Opens today's day note in Obsidian (`open latest` for the newest window, or `open "Windows/2026-12-05 0930"`) |
+| `python obsidian.py journal "skipped 9:30, spread too wide"` | Adds a timestamped line to today's day note, below the marker line so the recorder keeps it |
+| `python obsidian.py search "NO - stand-in missed"` | Searches the vault |
+| `python obsidian.py report` | Saves `research_report.txt` and `edges_report.txt` as notes in `Reports/` |
+
+On Windows, double-click `start_obsidian.bat` to check the CLI and open today's note. If you
+renamed the vault in Obsidian, pass `--vault-name`. If `obsidian` isn't on your PATH, pass
+`--obsidian-bin` or set `OBSIDIAN_CLI` to its path.
 
 ## On your phone
 
@@ -282,12 +302,15 @@ strategies/            the researched rule the paper trader uses, and its full r
 start_recorder.bat     Windows double-click launcher
 start_recorder_phone.bat  same, with phone access on your Wi-Fi (--lan)
 start_demo.bat         preview the dashboard with simulated data (--demo)
+obsidian.py            entry point: open, journal, search and report through the Obsidian CLI
+start_obsidian.bat     check the Obsidian CLI and open today's note
 kalshi_brain/
   feeds.py             Coinbase / Kraken / Bitstamp + median stand-in
   kalshi.py            read-only Kalshi market-data client
   recorder.py          sampling loop, window close-out, settlement checks, backoff
   store.py             SQLite schema and queries
   vault.py             Obsidian notes + vault graph
+  obsidian_cli.py      wrapper for the official `obsidian` command-line interface
   server.py            local dashboard server and JSON API
   backtest.py          calibration, model, fee-aware strategy replay (recorded data)
   history.py           downloader for Kalshi one-minute quotes + Coinbase candles
