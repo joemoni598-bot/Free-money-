@@ -50,6 +50,12 @@ Remotes.Definitions = {
 		Args = {},
 		Rate = { Capacity = 2, PerSecond = 0.5 },
 	},
+	RunChoice = {
+		Kind = "Event",
+		Direction = "ClientToServer",
+		Args = { { Type = "string", OneOf = { "deeper", "home" } } },
+		Rate = { Capacity = 3, PerSecond = 1 },
+	},
 	GetProfile = {
 		Kind = "Function",
 		Direction = "ClientToServer",

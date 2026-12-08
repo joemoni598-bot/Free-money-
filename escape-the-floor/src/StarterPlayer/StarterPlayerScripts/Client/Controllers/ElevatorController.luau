@@ -33,7 +33,16 @@ local elevatorState: { [string]: any }? = nil
 local floorEndsAt: number? = nil
 local floorName = ""
 local floorDepth = 1
+local liftLeavesAt: number? = nil
 local shaking = false
+local choicePanel: Frame
+local choiceTitle: TextLabel
+local choiceTimer: TextLabel
+local deeperButton: TextButton
+local homeButton: TextButton
+local choiceLeavesAt: number? = nil
+local savedLighting: { [string]: any }? = nil
+local flashlight: SpotLight? = nil
 
 --------------------------------------------------------------------------------
 -- UI building
@@ -77,6 +86,98 @@ local function build()
 		Text = "",
 		Parent = boardPanel,
 	})
+
+	-- Go Deeper / Go Home choice (bottom-center, above the action bar)
+	choicePanel = Theme.panel({
+		Name = "ChoicePanel",
+		AnchorPoint = Vector2.new(0.5, 1),
+		Position = UDim2.fromScale(0.5, 0.86),
+		Size = UDim2.fromScale(0.46, 0.24),
+		Visible = false,
+		Parent = gui,
+	})
+	Theme.make("UISizeConstraint", { MinSize = Vector2.new(300, 150), MaxSize = Vector2.new(640, 240), Parent = choicePanel })
+	choiceTitle = Theme.label({
+		Font = Theme.FontBold,
+		TextColor3 = C.Brass,
+		Position = UDim2.fromScale(0.05, 0.06),
+		Size = UDim2.fromScale(0.9, 0.26),
+		Text = "",
+		Parent = choicePanel,
+	})
+	choiceTimer = Theme.label({
+		TextColor3 = C.White,
+		Position = UDim2.fromScale(0.05, 0.32),
+		Size = UDim2.fromScale(0.9, 0.16),
+		Text = "",
+		Parent = choicePanel,
+	})
+	local choiceRemote = Remotes.Get("RunChoice") :: RemoteEvent
+	deeperButton = Theme.button({
+		Name = "Deeper",
+		Text = "GO DEEPER",
+		Accent = C.Danger,
+		Position = UDim2.fromScale(0.05, 0.55),
+		Size = UDim2.fromScale(0.42, 0.36),
+		Parent = choicePanel,
+	}, function()
+		choiceRemote:FireServer("deeper")
+	end)
+	homeButton = Theme.button({
+		Name = "Home",
+		Text = "GO HOME",
+		Accent = C.CloverDark,
+		Position = UDim2.fromScale(0.53, 0.55),
+		Size = UDim2.fromScale(0.42, 0.36),
+		Parent = choicePanel,
+	}, function()
+		choiceRemote:FireServer("home")
+		choicePanel.Visible = false
+	end)
+	Theme.textMax(30).Parent = deeperButton
+	Theme.textMax(30).Parent = homeButton
+end
+
+--------------------------------------------------------------------------------
+-- Lights Out modifier (client-only darkness plus a flashlight on your head)
+--------------------------------------------------------------------------------
+local Lighting = game:GetService("Lighting")
+local function setLightsOut(on: boolean)
+	if on and not savedLighting then
+		savedLighting = {
+			Brightness = Lighting.Brightness,
+			ClockTime = Lighting.ClockTime,
+			Ambient = Lighting.Ambient,
+			OutdoorAmbient = Lighting.OutdoorAmbient,
+			ExposureCompensation = Lighting.ExposureCompensation,
+		}
+		Lighting.Brightness = 0
+		Lighting.ClockTime = 0
+		Lighting.Ambient = Color3.fromRGB(6, 6, 12)
+		Lighting.OutdoorAmbient = Color3.fromRGB(6, 6, 12)
+		Lighting.ExposureCompensation = -1
+		local head = localPlayer.Character and localPlayer.Character:FindFirstChild("Head")
+		if head then
+			local spot = Instance.new("SpotLight")
+			spot.Name = "Flashlight"
+			spot.Range = 45
+			spot.Angle = 55
+			spot.Brightness = 4
+			spot.Face = Enum.NormalId.Front
+			spot.Shadows = true
+			spot.Parent = head
+			flashlight = spot
+		end
+	elseif not on and savedLighting then
+		for k, v in savedLighting :: { [string]: any } do
+			(Lighting :: any)[k] = v
+		end
+		savedLighting = nil
+		if flashlight then
+			flashlight:Destroy()
+			flashlight = nil
+		end
+	end
 end
 
 -- A big centered card that pops in and fades out.
@@ -229,17 +330,34 @@ local function onElevatorState(payload: { [string]: any })
 	elevatorState = payload
 end
 
+local function leaveFloorUI()
+	floorEndsAt = nil
+	liftLeavesAt = nil
+	choiceLeavesAt = nil
+	choicePanel.Visible = false
+	HudController.SetDepth(nil)
+end
+
 local function onRunEvent(kind: string, data: { [string]: any })
 	if kind == "depart" then
+		leaveFloorUI()
+		setLightsOut(false)
 		playRide(data.Duration or Config.Elevator.RideTime)
 	elseif kind == "arrive" then
 		floorName = data.Name
 		floorDepth = data.Depth
 		floorEndsAt = data.EndsAt
+		liftLeavesAt = nil
 		card(data.Name, data.Hint, C.Brass, 3.5, ("FLOOR %d"):format(data.Depth))
+		if data.Modifier == "LightsOut" then
+			task.delay(1, setLightsOut, true)
+		end
 		if data.Warning then
 			task.delay(1.2, warningFlash, data.Warning)
 		end
+	elseif kind == "liftleaving" then
+		liftLeavesAt = data.LeavesAt
+		HudController.Toast(("⚡ %s escaped! The Exit Lift leaves soon!"):format(data.By or "Someone"), "warning")
 	elseif kind == "escaped" then
 		floorEndsAt = nil
 		HudController.SetDepth(nil)
@@ -254,21 +372,46 @@ local function onRunEvent(kind: string, data: { [string]: any })
 			2.4
 		)
 		Theme.play("LevelUp")
-		playRide(2.4)
+		choiceLeavesAt = data.LeavesAt
+		choiceTitle.Text = ("GO DEEPER TO FLOOR %d?"):format(data.NextDepth or (floorDepth + 1))
+		deeperButton.Visible = true
+		homeButton.Visible = true
+		choicePanel.Visible = true
+	elseif kind == "waiting" then
+		choiceLeavesAt = data.LeavesAt
+		choiceTitle.Text = ("GOING DEEPER · FLOOR %d"):format(data.NextDepth or (floorDepth + 1))
+		deeperButton.Visible = false
+		homeButton.Visible = false
 	elseif kind == "result" then
-		floorEndsAt = nil
-		HudController.SetDepth(nil)
+		leaveFloorUI()
+		setLightsOut(false)
 		if not data.Escaped then
 			card("YOU DIDN'T ESCAPE", data.Reason, C.Bad, 3)
+		elseif data.WentHome then
+			card("SAFE!", ("You escaped floor %d. Back to the lobby."):format(data.Depth or 1), C.Good, 2.5)
 		end
 	end
 end
 
 local function update()
 	-- Collapse timer in the top dial
+	local now = workspace:GetServerTimeNow()
 	if floorEndsAt then
-		local left = (floorEndsAt :: number) - workspace:GetServerTimeNow()
-		HudController.SetDepth(("FLOOR %d · %s · %s"):format(floorDepth, floorName, Format.Duration(math.max(0, left))))
+		local collapseLeft = (floorEndsAt :: number) - now
+		if liftLeavesAt and (liftLeavesAt :: number) < (floorEndsAt :: number) then
+			local liftLeft = (liftLeavesAt :: number) - now
+			HudController.SetDepth(("FLOOR %d · LIFT LEAVES IN %s"):format(floorDepth, Format.Duration(math.max(0, liftLeft))))
+		else
+			HudController.SetDepth(
+				("FLOOR %d · %s · %s"):format(floorDepth, floorName, Format.Duration(math.max(0, collapseLeft)))
+			)
+		end
+	end
+	if choicePanel.Visible and choiceLeavesAt then
+		local left = math.max(0, (choiceLeavesAt :: number) - now)
+		choiceTimer.Text = if (choiceLeavesAt :: number) < math.huge
+			then ("The lift leaves in %s. Stay inside to go deeper."):format(Format.Duration(left))
+			else "Waiting for the others… stay inside to go deeper."
 	end
 
 	-- Boarding panel

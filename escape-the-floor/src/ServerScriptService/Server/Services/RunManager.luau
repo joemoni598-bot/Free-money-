@@ -1,15 +1,19 @@
 --!strict
--- RunManager: one "run" = one elevator party's trip to a floor.
+-- RunManager: elevator runs, one floor at a time.
 --
---   StartRun(party, lobbyCab)
---     1. reserve a floor slot high above the lobby, build the floor, and its arrival cab and Exit Lift
---     2. tell riders the ride started (client: shake, flicker) and pre-stream the floor
---     3. after the ride, move every rider to the same spot in the arrival cab and open the doors
---     4. every 0.25 s: entered the Exit Lift → ESCAPED; died, fell or went home → FAILED; left → removed
---     5. when nobody is still active, or the collapse timer ends: pay rewards, send players back, clean up
+-- A RUN is a party travelling down through floors. Each floor works like this:
+--   1. Reserve a floor slot high above the lobby. Pick a floor for this depth (never the same one
+--      twice in a row) and maybe a modifier. Build it with its arrival cab and Exit Lift.
+--   2. Riders feel the ride (client FX) while the floor streams in. Then they're moved to the same spot
+--      in the arrival cab and the doors open.
+--   3. Four times a second: hazards tick; walking into the Exit Lift = ESCAPED (Cash bonus);
+--      knocked out, fallen, hit by a hazard, or HOME pressed = FAILED.
+--   4. The FIRST escape starts the lift timer: the Exit Lift leaves in Config.Run.LiftWait seconds.
+--      Escaped players choose GO DEEPER (stay in the lift) or GO HOME (back to the lobby now).
+--   5. When the lift leaves (timer, or everyone has finished and chosen): anyone still out on the floor
+--      fails, and the Go Deeper group rides down to depth + 1. The floor is cleaned up.
 --
--- The server decides everything. Escape is judged by the server's own view of each player's position.
--- Phase 3 adds Go Deeper / Go Home, floor selection by depth, and floor hazards.
+-- Failing only costs what you're carrying (eggs, Phase 4). Your base and collection are never at risk.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -23,6 +27,8 @@ local RemoteGuard = require(script.Parent.RemoteGuard)
 local ElevatorCab = require(script.Parent.Parent.Lib.ElevatorCab)
 
 local FloorsFolder = script.Parent.Parent.Floors
+local Catalog = require(FloorsFolder:WaitForChild("Catalog") :: ModuleScript)
+local Modifiers = require(FloorsFolder:WaitForChild("Modifiers") :: ModuleScript)
 
 local RunManager = {}
 
@@ -35,29 +41,32 @@ type Run = {
 	Id: number,
 	Slot: number,
 	Depth: number,
-	Floor: any, -- floor module
+	FloorId: string,
+	Floor: any,
 	Built: { [string]: any }?,
+	Folder: Folder?,
 	ArrivalCab: ElevatorCab.Cab?,
 	ExitCab: ElevatorCab.Cab?,
+	Modifier: Modifiers.Modifier?,
 	Members: { [Player]: MemberState },
+	Choices: { [Player]: string },
 	EscapeOrder: number,
 	EndsAt: number,
+	LiftLeavesAt: number,
 	FloorY: number,
+	Departing: boolean,
 	Ended: boolean,
-	Conns: { RBXScriptConnection },
 }
 
 local slots: { [number]: Run? } = {}
 local runOf: { [Player]: Run } = {}
 local nextRunId = 0
 local lobbyCabRef: ElevatorCab.Cab? = nil
+local floorModules: { [string]: any } = {}
 
-local function send(run: Run, kind: string, data: { [string]: any }?)
-	for player in run.Members do
-		RemoteGuard.FireClient("RunEvent", player, kind, data or {})
-	end
-end
-
+--------------------------------------------------------------------------------
+-- Helpers
+--------------------------------------------------------------------------------
 local function rootOf(player: Player): BasePart?
 	local char = player.Character
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
@@ -67,13 +76,85 @@ local function rootOf(player: Player): BasePart?
 	return char:FindFirstChild("HumanoidRootPart") :: BasePart?
 end
 
+local function humanoidOf(player: Player): Humanoid?
+	local char = player.Character
+	return char and char:FindFirstChildOfClass("Humanoid")
+end
+
+local function sendTo(player: Player, kind: string, data: { [string]: any }?)
+	RemoteGuard.FireClient("RunEvent", player, kind, data or {})
+end
+
+local function sendAll(run: Run, kind: string, data: { [string]: any }?, onlyState: MemberState?)
+	for player, state in run.Members do
+		if not onlyState or state == onlyState then
+			sendTo(player, kind, data)
+		end
+	end
+end
+
+local function activePlayers(run: Run): { Player }
+	local list = {}
+	for player, state in run.Members do
+		if state == "Active" then
+			table.insert(list, player)
+		end
+	end
+	return list
+end
+
 function RunManager.IsInRun(player: Player): boolean
 	return runOf[player] ~= nil
 end
 
--- Picks the floor for a depth. Phase 2 has one placeholder floor; Phase 3 adds a weighted catalog.
-local function pickFloor(_depth: number): any
-	return require(FloorsFolder:WaitForChild("WaitingRoom") :: ModuleScript)
+local function loadFloor(id: string): any
+	local m = floorModules[id]
+	if not m then
+		m = require(FloorsFolder:WaitForChild(id) :: ModuleScript)
+		floorModules[id] = m
+	end
+	return m
+end
+
+-- Weighted pick for this depth, never repeating the previous floor. New players get the tutorial.
+local function pickFloor(depth: number, lastFloorId: string?, party: { Player }): string
+	if depth == 1 then
+		for _, p in party do
+			local data = DataService.Get(p)
+			if data and data.Stats.FloorsEscaped == 0 then
+				return "WaitingRoom"
+			end
+		end
+	end
+	local pool, total = {}, 0
+	for _, entry in Catalog do
+		local fits = entry.Weight > 0
+			and depth >= entry.MinDepth
+			and (entry.MaxDepth == nil or depth <= entry.MaxDepth)
+			and entry.Module ~= lastFloorId
+		if fits then
+			table.insert(pool, entry)
+			total += entry.Weight
+		end
+	end
+	if #pool == 0 then
+		return "WaitingRoom"
+	end
+	local roll = math.random() * total
+	for _, entry in pool do
+		roll -= entry.Weight
+		if roll <= 0 then
+			return entry.Module
+		end
+	end
+	return pool[#pool].Module
+end
+
+local function pickModifier(depth: number): Modifiers.Modifier?
+	if depth < R.ModifierMinDepth or math.random() > R.ModifierChance then
+		return nil
+	end
+	return Modifiers[math.random(1, #Modifiers)]
 end
 
 local function freeSlot(): number?
@@ -85,14 +166,27 @@ local function freeSlot(): number?
 	return nil
 end
 
+local function applyModifier(run: Run, player: Player, on: boolean)
+	local mod = run.Modifier
+	local hum = humanoidOf(player)
+	if not mod or not hum then
+		return
+	end
+	local fn = if on then mod.Apply else mod.Restore
+	if fn then
+		pcall(fn, hum)
+	end
+end
+
 local function releaseMember(run: Run, player: Player)
+	applyModifier(run, player, false)
 	run.Members[player] = nil
+	run.Choices[player] = nil
 	if runOf[player] == run then
 		runOf[player] = nil
 	end
 end
 
--- Lobby landing spot for escaped players: just outside the lobby elevator's doors.
 local function lobbyLanding(index: number): CFrame
 	local cab = lobbyCabRef
 	if cab then
@@ -101,16 +195,30 @@ local function lobbyLanding(index: number): CFrame
 	return CFrame.new(0, 5, 30)
 end
 
+--------------------------------------------------------------------------------
+-- Outcomes
+--------------------------------------------------------------------------------
 local function fail(run: Run, player: Player, reason: string, sendHome: boolean)
-	if run.Members[player] ~= "Active" and run.Members[player] ~= "Riding" then
+	local state = run.Members[player]
+	if state ~= "Active" and state ~= "Riding" then
 		return
 	end
 	run.Members[player] = "Failed"
-	RemoteGuard.FireClient("RunEvent", player, "result", { Escaped = false, Reason = reason, Depth = run.Depth })
+	sendTo(player, "result", { Escaped = false, Reason = reason, Depth = run.Depth })
 	releaseMember(run, player)
 	if sendHome then
 		BaseService.SendHome(player)
 	end
+end
+
+-- Escaped player goes back to the lobby (Go Home, or the lift left without a choice).
+local function goHome(run: Run, player: Player, landingIndex: number)
+	local char = player.Character
+	if char and player.Parent == Players then
+		char:PivotTo(lobbyLanding(landingIndex))
+	end
+	sendTo(player, "result", { Escaped = true, Depth = run.Depth, WentHome = true })
+	releaseMember(run, player)
 end
 
 local function escape(run: Run, player: Player)
@@ -128,54 +236,88 @@ local function escape(run: Run, player: Player)
 		data.Stats.DeepestDepth = math.max(data.Stats.DeepestDepth, run.Depth)
 		DataService.MarkChanged(player)
 	end
-	RemoteGuard.FireClient("RunEvent", player, "escaped", { Reward = added, Place = run.EscapeOrder, Depth = run.Depth })
-	-- A short "lift ride" on the client, then back to the lobby.
-	local index = run.EscapeOrder
-	task.delay(2.5, function()
-		if player.Parent == Players then
-			local char = player.Character
-			if char then
-				char:PivotTo(lobbyLanding(index))
-			end
-			RemoteGuard.FireClient("RunEvent", player, "result", { Escaped = true, Reward = added, Depth = run.Depth })
-		end
-		releaseMember(run, player)
-	end)
+
+	if first then
+		-- The lift won't wait forever: everyone still on the floor now has LiftWait seconds.
+		run.LiftLeavesAt = math.min(run.EndsAt, workspace:GetServerTimeNow() + R.LiftWait)
+		sendAll(run, "liftleaving", { LeavesAt = run.LiftLeavesAt, By = player.DisplayName }, "Active")
+	end
+	sendTo(player, "escaped", {
+		Reward = added,
+		Place = run.EscapeOrder,
+		Depth = run.Depth,
+		NextDepth = run.Depth + 1,
+		LeavesAt = run.LiftLeavesAt,
+	})
 end
 
+--------------------------------------------------------------------------------
+-- Floor lifecycle
+--------------------------------------------------------------------------------
 local function cleanup(run: Run)
-	for _, conn in run.Conns do
-		conn:Disconnect()
+	run.Ended = true
+	local built = run.Built
+	if built and built.Cleanup then
+		pcall(built.Cleanup)
 	end
-	if run.Built then
-		run.Built.Model:Destroy()
-	end
-	if run.ArrivalCab then
-		run.ArrivalCab:Destroy()
-	end
-	if run.ExitCab then
-		run.ExitCab:Destroy()
+	if run.Folder then
+		run.Folder:Destroy()
 	end
 	slots[run.Slot] = nil
 end
 
-local function endRun(run: Run)
-	if run.Ended then
+local startFloor: (party: { Player }, fromCab: ElevatorCab.Cab, depth: number, lastFloorId: string?) -> ()
+
+-- The Exit Lift leaves: strand the stragglers, send Go Home choosers back, take the rest deeper.
+local function depart(run: Run)
+	if run.Departing then
 		return
 	end
-	run.Ended = true
+	run.Departing = true
+	local collapsed = workspace:GetServerTimeNow() >= run.EndsAt
+	for _, player in activePlayers(run) do
+		fail(run, player, if collapsed then "The floor collapsed!" else "The Exit Lift left without you!", true)
+	end
+
+	local exitCab = run.ExitCab :: ElevatorCab.Cab
+	exitCab:SetDial("GOING DOWN", Color3.fromRGB(255, 80, 60))
+	exitCab:SetDoors(false)
+
+	local deeper: { Player } = {}
+	local homeIndex = 0
 	for player, state in run.Members do
-		if state == "Active" or state == "Riding" then
-			fail(run, player, "The floor collapsed!", true)
+		if state ~= "Escaped" then
+			continue
+		end
+		local root = rootOf(player)
+		if run.Choices[player] == "deeper" and root and exitCab:IsInside(root.Position) then
+			table.insert(deeper, player)
+		else
+			homeIndex += 1
+			goHome(run, player, homeIndex)
 		end
 	end
-	-- Give escaped players time to be moved out before the floor disappears.
-	task.delay(4, function()
-		cleanup(run)
-	end)
+
+	if #deeper > 0 then
+		for _, p in deeper do
+			applyModifier(run, p, false)
+			run.Members[p] = nil
+			run.Choices[p] = nil
+			runOf[p] = nil -- startFloor claims them for the next run
+		end
+		task.spawn(startFloor, deeper, exitCab, run.Depth + 1, run.FloorId)
+		-- Keep this floor (and its Exit Lift) until the riders have been moved out of it.
+		task.delay(E.RideTime + 3, cleanup, run)
+	else
+		task.delay(2, cleanup, run)
+	end
 end
 
 local function stepRun(run: Run)
+	if run.Departing then
+		return
+	end
+	local now = workspace:GetServerTimeNow()
 	local active = 0
 	for player, state in run.Members do
 		if state ~= "Active" then
@@ -187,7 +329,7 @@ local function stepRun(run: Run)
 		end
 		local root = rootOf(player)
 		if not root then
-			fail(run, player, "You were knocked out!", false) -- respawn already sends them home
+			fail(run, player, "You were knocked out!", false) -- respawning already sends them home
 			continue
 		end
 		if root.Position.Y < run.FloorY - R.FallMargin then
@@ -201,47 +343,63 @@ local function stepRun(run: Run)
 		end
 		active += 1
 	end
-	if active == 0 or workspace:GetServerTimeNow() >= run.EndsAt then
-		local anyRiding = false
-		for _, state in run.Members do
-			if state == "Riding" then
-				anyRiding = true
-			end
+
+	-- Everyone left is in the lift and has made a choice → no reason to wait.
+	local allChosen = true
+	local anyLeft = false
+	for player, state in run.Members do
+		anyLeft = true
+		if state == "Escaped" and not run.Choices[player] then
+			allChosen = false
 		end
-		if not anyRiding then
-			endRun(run)
-		end
+	end
+	if not anyLeft then
+		run.Departing = true
+		task.delay(2, cleanup, run)
+		return
+	end
+	if now >= run.EndsAt or now >= run.LiftLeavesAt or (active == 0 and allChosen) then
+		task.spawn(depart, run)
 	end
 end
 
--- Called by ElevatorService once the lobby doors have closed with `party` inside.
-function RunManager.StartRun(party: { Player }, lobbyCab: ElevatorCab.Cab)
-	lobbyCabRef = lobbyCab
+startFloor = function(party: { Player }, fromCab: ElevatorCab.Cab, depth: number, lastFloorId: string?)
 	local slot = freeSlot()
 	if not slot then
-		for _, p in party do
-			RemoteGuard.Notify(p, "All floors are busy. Try again in a moment!", "error")
+		for i, p in party do
+			RemoteGuard.Notify(p, "All floors are busy right now. Try again in a moment!", "error")
+			local char = p.Character
+			if char then
+				char:PivotTo(lobbyLanding(i))
+			end
 		end
 		return
 	end
 	nextRunId += 1
-	local depth = 1
-	local floor = pickFloor(depth)
+	local floorId = pickFloor(depth, lastFloorId, party)
+	local floor = loadFloor(floorId)
+	local modifier = pickModifier(depth)
 	local origin = CFrame.new(slot * R.SlotSpacing, R.FloorAltitude, 0)
+
 	local run: Run = {
 		Id = nextRunId,
 		Slot = slot,
 		Depth = depth,
+		FloorId = floorId,
 		Floor = floor,
 		Built = nil,
+		Folder = nil,
 		ArrivalCab = nil,
 		ExitCab = nil,
+		Modifier = modifier,
 		Members = {},
+		Choices = {},
 		EscapeOrder = 0,
 		EndsAt = math.huge,
+		LiftLeavesAt = math.huge,
 		FloorY = origin.Y,
+		Departing = false,
 		Ended = false,
-		Conns = {},
 	}
 	slots[slot] = run
 	for _, p in party do
@@ -249,14 +407,45 @@ function RunManager.StartRun(party: { Player }, lobbyCab: ElevatorCab.Cab)
 		runOf[p] = run
 	end
 
-	-- Build the floor while the lobby cab "rides".
+	sendAll(run, "depart", { Duration = E.RideTime, Depth = depth })
+
+	-- Build the floor while the riders are "travelling".
 	local folder = Instance.new("Folder")
-	folder.Name = "Run_" .. run.Id
+	folder.Name = ("Run_%d_Depth%d"):format(run.Id, depth)
 	folder.Parent = workspace
-	local built = floor.Build(origin, depth)
+	run.Folder = folder
+	local ctx = {
+		Depth = depth,
+		Band = R.Band(depth),
+		Rng = Random.new(),
+		Active = function()
+			return activePlayers(run)
+		end,
+		RootOf = rootOf,
+		Fail = function(player: Player, reason: string)
+			if not run.Departing then
+				fail(run, player, reason, true)
+			end
+		end,
+	}
+	local ok, built = pcall(floor.Build, origin, ctx)
+	if not ok then
+		warn(("[RunManager] floor %s failed to build: %s"):format(floorId, tostring(built)))
+		folder:Destroy()
+		slots[slot] = nil
+		for i, p in party do
+			releaseMember(run, p)
+			local char = p.Character
+			if char then
+				char:PivotTo(lobbyLanding(i))
+			end
+			RemoteGuard.Notify(p, "The elevator got stuck! Sending you back.", "error")
+		end
+		return
+	end
+	run.Built = built
 	built.Model.Parent = folder
-	run.Built = { Model = folder, Tick = built.Tick }
-	built.Model.Parent = folder
+
 	local arrival = ElevatorCab.new(built.ArrivalOrigin, "ArrivalCab", folder)
 	arrival:SetDoors(false, true)
 	arrival:SetDial("FLOOR " .. depth, Color3.fromRGB(255, 80, 60))
@@ -267,7 +456,6 @@ function RunManager.StartRun(party: { Player }, lobbyCab: ElevatorCab.Cab)
 	exitCab:SetInfo("STEP INSIDE TO ESCAPE")
 	run.ExitCab = exitCab
 
-	send(run, "depart", { Duration = E.RideTime })
 	for p in run.Members do
 		task.spawn(function()
 			pcall(p.RequestStreamAroundAsync, p, built.ArrivalOrigin.Position, 5)
@@ -275,42 +463,59 @@ function RunManager.StartRun(party: { Player }, lobbyCab: ElevatorCab.Cab)
 	end
 	task.wait(E.RideTime)
 
-	-- Arrive: move each rider to the same spot in the arrival cab.
+	-- Arrive: same spot in the arrival cab (or a free spot if they somehow weren't inside the old one).
+	local index = 0
 	for player in run.Members do
 		local root = rootOf(player)
 		if player.Parent ~= Players or not root then
 			releaseMember(run, player)
 			continue
 		end
+		index += 1
 		local char = player.Character :: Model
-		char:PivotTo(ElevatorCab.Transfer(lobbyCab, arrival, root.CFrame))
+		if fromCab:IsInside(root.Position) then
+			char:PivotTo(ElevatorCab.Transfer(fromCab, arrival, root.CFrame))
+		else
+			char:PivotTo(arrival:SpotFor(index))
+		end
 		run.Members[player] = "Active"
+		applyModifier(run, player, true)
 	end
 	if next(run.Members) == nil then
-		endRun(run)
+		cleanup(run)
 		return
 	end
 
-	run.EndsAt = workspace:GetServerTimeNow() + floor.Duration + E.DoorTime
-	send(run, "arrive", {
+	local duration = built.Duration * (if modifier and modifier.DurationScale then modifier.DurationScale else 1)
+	run.EndsAt = workspace:GetServerTimeNow() + duration + E.DoorTime
+	sendAll(run, "arrive", {
 		Name = floor.Name,
 		Hint = floor.Hint,
-		Warning = floor.Warning,
+		Warning = if modifier then modifier.Warning else floor.Warning,
+		Modifier = if modifier then modifier.Id else nil,
+		ModifierName = if modifier then modifier.Name else nil,
 		Depth = depth,
 		EndsAt = run.EndsAt,
 	})
-	arrival:SetDoors(true)
+	task.spawn(function()
+		arrival:SetDoors(true)
+	end)
+	if built.Start then
+		local okStart, err = pcall(built.Start)
+		if not okStart then
+			warn("[RunManager] floor start error: " .. tostring(err))
+		end
+	end
 
-	-- Run loop
 	task.spawn(function()
 		local last = os.clock()
-		while not run.Ended do
+		while not run.Ended and not run.Departing do
 			task.wait(0.25)
 			local now = os.clock()
-			local tick = run.Built and run.Built.Tick
+			local tick = built.Tick
 			if tick then
-				local ok, err = pcall(tick, now - last)
-				if not ok then
+				local okTick, err = pcall(tick, now - last)
+				if not okTick then
 					warn("[RunManager] floor tick error: " .. tostring(err))
 				end
 			end
@@ -320,6 +525,16 @@ function RunManager.StartRun(party: { Player }, lobbyCab: ElevatorCab.Cab)
 	end)
 end
 
+--------------------------------------------------------------------------------
+-- Public API
+--------------------------------------------------------------------------------
+
+-- Called by ElevatorService once the lobby doors have closed with `party` inside.
+function RunManager.StartRun(party: { Player }, lobbyCab: ElevatorCab.Cab)
+	lobbyCabRef = lobbyCab
+	startFloor(party, lobbyCab, 1, nil)
+end
+
 function RunManager.Init()
 	Players.PlayerRemoving:Connect(function(player)
 		local run = runOf[player]
@@ -327,10 +542,30 @@ function RunManager.Init()
 			releaseMember(run, player)
 		end
 	end)
-	-- Pressing HOME during a run counts as giving up on the floor.
+
+	RemoteGuard.OnEvent("RunChoice", function(player: Player, choice: string)
+		local run = runOf[player]
+		if not run or run.Members[player] ~= "Escaped" or run.Departing or run.Choices[player] then
+			return
+		end
+		run.Choices[player] = choice
+		if choice == "home" then
+			goHome(run, player, run.EscapeOrder)
+		else
+			sendTo(player, "waiting", { LeavesAt = run.LiftLeavesAt, NextDepth = run.Depth + 1 })
+		end
+	end)
+
+	-- Pressing HOME mid-floor gives up the floor. Pressing it after escaping counts as Go Home.
 	table.insert(BaseService.GoHomeHooks, function(player: Player)
 		local run = runOf[player]
-		if run then
+		if not run then
+			return
+		end
+		if run.Members[player] == "Escaped" then
+			sendTo(player, "result", { Escaped = true, Depth = run.Depth, WentHome = true })
+			releaseMember(run, player)
+		else
 			fail(run, player, "You gave up and went home.", false)
 		end
 	end)

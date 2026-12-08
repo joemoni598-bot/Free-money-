@@ -31,11 +31,16 @@ We don't start a phase until the one before it passes its tests in [TESTING.md](
 - 🧪 Return to the lobby; the floor is cleaned up; disconnects handled
 - ⬜ Elevator skins (Phase 10, cosmetic)
 
-## Phase 3: Floors and runs
-- ⬜ RunManager: depth, Go Deeper / Go Home choice at the Exit Lift
-- ⬜ Floor catalog with depth bands and weights (module interface already set by WaitingRoom)
-- ⬜ 3 starter floors: Lava Rise, Vanishing Tiles, Laser Hall
-- ⬜ Collapse timer, Exit Lift, failure pull-back
+## Phase 3: Floors and runs (current)
+- 🧪 RunManager: depth, runs chain floor to floor, Go Deeper / Go Home choice after escaping
+- 🧪 Floor catalog with depth bands and weights; never the same floor twice in a row
+- 🧪 Tutorial: your first run is always THE WAITING ROOM
+- 🧪 THE MOLTEN WORKS (Lava Rise): spiral climb, rising lava, crumbling steps deeper down
+- 🧪 THE GLASS GALLERY (Vanishing Tiles): tiles flash red, then vanish in waves
+- 🧪 THE LASER CORRIDOR (Laser Hall, depth 2+): sweeping beams and hurdle bars
+- 🧪 Modifiers from depth 4 (30%): Lights Out, Moon Jump, Heavy Boots, Rush
+- 🧪 First escape starts a 15 s "Exit Lift leaving" rush for everyone else
+- 🧪 Reward scales with depth (depth × $50, +50% for first out)
 
 ## Phase 4: Eggs
 - ⬜ Egg catalog, spawn points, hidden spawns

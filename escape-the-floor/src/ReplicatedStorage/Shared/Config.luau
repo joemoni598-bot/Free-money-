@@ -107,7 +107,22 @@ Config.Run = {
 	FallMargin = 40, -- falling this far below a floor counts as failing
 	EscapeBonusPerDepth = 50, -- Cash for escaping floor N = N × this
 	FirstOutBonus = 0.5, -- first player out gets +50%
+	LiftWait = 15, -- after the first escape, the Exit Lift leaves this many seconds later
+	ModifierMinDepth = 4,
+	ModifierChance = 0.3,
 }
+
+-- Difficulty band for a depth: 1 = depth 1–4, 2 = 5–9, 3 = 10–14, 4 = 15+
+function Config.Run.Band(depth: number): number
+	if depth <= 4 then
+		return 1
+	elseif depth <= 9 then
+		return 2
+	elseif depth <= 14 then
+		return 3
+	end
+	return 4
+end
 
 Config.GamePasses = {
 	VIP = 0, -- fill in after creating the pass in Creator Hub

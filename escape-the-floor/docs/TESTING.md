@@ -39,6 +39,23 @@
 | 2.12 | Close a client mid-floor | No errors; the others can still escape; the floor is removed after everyone is done |
 | 2.13 | Leaderboard (Tab key) | "Deepest" shows 1 after an escape |
 
+## Phase 3 checklist
+Test with 2 players (Studio > Test > Clients and Servers > 2 Players) where it says so.
+
+- [ ] 3.1 New profile: the first ride always goes to THE WAITING ROOM.
+- [ ] 3.2 After escaping, a GO DEEPER / GO HOME panel appears with a countdown.
+- [ ] 3.3 GO HOME puts you outside the lobby elevator with a SAFE! card and your reward.
+- [ ] 3.4 GO DEEPER: stay in the Exit Lift, it rides to FLOOR 2 and you arrive on a new floor (not the same one).
+- [ ] 3.5 THE MOLTEN WORKS: lava starts rising a few seconds after the doors open; touching it fails you; the summit has the Exit Lift.
+- [ ] 3.6 THE GLASS GALLERY: tiles turn red, vanish, then come back; falling through fails you.
+- [ ] 3.7 THE LASER CORRIDOR (floor 2+): beams move; touching one fails you with "Zapped by a laser!".
+- [ ] 3.8 2 players: when one escapes, the other sees "Exit Lift leaves soon" and a shorter timer in the top dial.
+- [ ] 3.9 The player left behind fails with "The Exit Lift left without you!" and returns to their base.
+- [ ] 3.10 Reach floor 4 or deeper a few times: sometimes a modifier warning shows (Lights Out darkens the screen and gives a flashlight).
+- [ ] 3.11 Pressing HOME during a floor fails you with "You gave up and went home."
+- [ ] 3.12 Leaving the game mid-run causes no errors in Output; the floor is cleaned up.
+- [ ] 3.13 Output (View > Output) shows no red errors during any of the above.
+
 ## Later phases (summary)
 - **Eggs:** two players grab the same egg in the same frame and only one gets it. Teleporting to an egg (client-side move) is rejected.
 - **Hatch:** 10,000 simulated rolls in the command bar land within ±1% of the configured odds.
