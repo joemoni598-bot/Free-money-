@@ -1,110 +1,63 @@
-# MY LUCKY DAY: Development Roadmap
+# MY LUCKY DAY: Roadmap & Development Checklist
 
-A luxury neon **arcade lounge** with a casino-inspired look, built for Roblox. Read
-[COMPLIANCE.md](COMPLIANCE.md) first. It explains why the three casino attractions are rebuilt as
-skill games. The rebuild keeps the dealer, the cards, the reels and the wheel, and removes the
-simulated gambling.
+Legend: ✅ done and tested in Studio · 🧪 written, waiting for your Studio test · ⬜ not started
 
-## Art direction
+We don't start a phase until the one before it passes its tests in [TESTING.md](TESTING.md).
 
-| Token | Value | Use |
-|---|---|---|
-| Void Black | `#0B0812` | Floors, UI backdrops |
-| Neon Purple | `#9B30FF` | Primary glow, signage |
-| Lux Gold | `#F5C542` | Trim, Glow currency, VIP |
-| Electric Blue | `#22B8FF` | Interactables, highlights |
-| Soft White | `#F3EEFF` | Text |
+## Phase 0: Foundation
+- 🧪 Remote registry with validation and rate limits (`Remotes`, `RemoteGuard`)
+- 🧪 Session-locked saving (`DataService`)
+- 🧪 Policy cache (`PolicyGate`)
+- 🧪 Place-file builder (`tools/build_place.py`), so you don't need Rojo to start
 
-- Floors: dark glossy material (`SmoothPlastic` with Reflectance 0.15) with `Neon` inlay strips animated by `TweenService`.
-- Lighting: `Lighting.Technology = Future`, plus `Bloom` (Intensity 0.6), `ColorCorrection` (Saturation 0.15) and `Atmosphere` with a purple haze.
-- Signage: `SurfaceGui` signs with a pulsing `UIGradient` offset.
-- Sound: low lounge music bed, UI "tick" on hover, rising synth arps on good scores. No coin-drop or jackpot sounds.
+## Phase 1: Lobby, spawning, personal bases ← **current**
+- 🧪 Lobby: plaza, lighting, central elevator plinth (placeholder), signs
+- 🧪 8 bases in a ring, assigned on join and freed on leave
+- 🧪 Base sign with the owner's name, display pads, incubator spots, Egg Shelf, Cash Pad, door frame
+- 🧪 Spawn at your own base, plus a HOME button that teleports you back
+- 🧪 Cash saved, shown in the HUD, in leaderstats and on your Cash Pad
+- 🧪 Cash Pad collects stored income (gets real income in Phase 7)
+- 🧪 Welcome toast, plus an arrow pointing to your base on first join
 
-## World layout (16-player public server)
+## Phase 2: Shared elevator
+- ⬜ Elevator model (Art Deco cab, doors, dial)
+- ⬜ Boarding zone, max 8, countdown 20 s → 5 s
+- ⬜ Doors tween shut, ride FX, floor dial
+- ⬜ Party formed when the doors close; disconnects handled
 
-```
-                [ VIP Sky Lounge ]  (Game Pass door)
-                        |
-[ Pet Atrium ] — [ Grand Lobby / Spawn ] — [ Reel Rush Arcade Row ]
-                        |
-[ Dealer's Challenge Hall ] — [ Orbit Drop Dome ] — [ Private Room Portals ]
-```
+## Phase 3: Floors and runs
+- ⬜ RunManager (depth, party, Go Deeper / Go Home vote)
+- ⬜ FloorService module interface and floor slots at Y = −1000
+- ⬜ 3 starter floors: Lava Rise, Vanishing Tiles, Laser Hall
+- ⬜ Collapse timer, Exit Lift, failure pull-back
 
-## Phases
+## Phase 4: Eggs
+- ⬜ Egg catalog, spawn points, hidden spawns
+- ⬜ Pickup, carry on the back, weight and slowdown, drop, extraction to the Egg Shelf
 
-| Phase | Systems | Status |
-|---|---|---|
-| **0. Foundation** | Rojo layout, `Config`, `Remotes` registry with server-side validation and rate limits, session-locked `DataService`, `PolicyGate` | ✅ Implemented |
-| **1. Progression core** | Glow currency, XP / Reputation levels, leaderstats, HUD | ✅ Implemented |
-| **2. Reel Rush** (slot replacement) | Server-timed reels, tap-to-stop, accuracy scoring, cabinet prompts, client UI, weekly high scores | ✅ Implemented |
-| **3. Leaderboards** | Global all-time, weekly (keyed by ISO week), friends (filters the global page by `IsFriendsWith`), physical SurfaceGui boards | ✅ Implemented |
-| 4. Dealer's Challenge (blackjack replacement) | Table seats, `TableService` matchmaking, shared face-up card pool, sum-target rounds, dealer NPC animations (deal, gesture, reaction) | Next |
-| 5. Orbit Drop (roulette replacement) | Rotating ring with deterministic zone pattern, aim UI, server-simulated trajectory, multiplayer rounds | Planned |
-| 6. Pets | Egg shop (Glow only) with odds shown, weighted roll on the server, index, follow (`AlignPosition` / `AlignOrientation`), level and evolution | Planned |
-| 7. Social | Profiles card, private rooms (`ReserveServer` and access codes), friend joins, VIP lounge | Planned |
-| 8. Live ops | Daily challenges, weekly competitions, achievements, badges | Planned |
-| 9. Monetization | VIP pass, cosmetics shop (outfits, trails, auras, cabinet skins, pet hats, room decor), `ProcessReceipt` with idempotent receipts | Planned |
-| 10. Polish | Mobile layout pass, `StreamingEnabled`, LOD on neon parts, sound mix, analytics funnels | Planned |
+## Phase 5: Incubators and hatching
+- ⬜ Incubators, timers, odds display
+- ⬜ HatchService: weighted RNG and mutations
+- ⬜ Reveal sequence
 
-## Architecture
+## Phase 6: Creatures and Index
+- ⬜ 35 creatures (placeholder models first)
+- ⬜ Display pads, idle animations, mutation FX
+- ⬜ Index UI with silhouettes and completion %
 
-```
-my-lucky-day/
-├── default.project.json             Rojo project → maps src/ into the DataModel
-└── src/
-    ├── ReplicatedStorage/Shared/    (ReplicatedStorage.Shared)
-    │   ├── Config.luau              all tunables, colors, level curve, game rules
-    │   ├── Remotes.luau             single source of remote names and argument schemas
-    │   ├── ReelMath.luau            pure, deterministic reel math used by client and server
-    │   └── Signal.luau              tiny event utility
-    ├── ServerScriptService/Server/
-    │   ├── Main.server.luau         boots services in order
-    │   └── Services/
-    │       ├── DataService.luau         session-locked profiles, autosave, BindToClose
-    │       ├── RemoteGuard.luau         type checks, rate limits, anti-spam
-    │       ├── PolicyGate.luau          PolicyService cache (paid random items etc.)
-    │       ├── ProgressionService.luau  Glow, XP, levels, leaderstats
-    │       ├── LeaderboardService.luau  ordered stores, weekly keys, boards
-    │       ├── ReelRushService.luau     the Reel Rush game, run by the server
-    │       └── WorldService.luau        lighting and placeholder cabinets for empty places
-    └── StarterPlayer/StarterPlayerScripts/Client/
-        ├── Main.client.luau
-        ├── UI/Theme.luau            shared UI builders (scale-based, mobile-safe)
-        └── Controllers/
-            ├── HudController.luau
-            ├── ReelRushController.luau
-            └── LeaderboardController.luau
-```
+## Phase 7: Economy
+- ⬜ Creature income going to the Cash Pad, offline cap
+- ⬜ Upgrade terminal: base level, carry, incubator speed
 
-### Security model
+## Phase 8: Stealing and security
+- ⬜ Lock-pick minigame, escrow carry, snap-back
+- ⬜ Alarm, cameras, traps, protection rules
 
-1. **The server owns everything.** Clients send *intents* ("stop reel 2", "open board"), never
-   results ("I scored 950"). The server computes every score, reward and balance.
-2. **Every remote is declared once** in `Remotes.luau` with an argument schema. `RemoteGuard` rejects
-   wrong types, NaN or inf numbers, oversized strings and out-of-range indices before any handler runs.
-3. **Per-player token-bucket rate limits** on each remote. Repeated violations are logged, and above a threshold the player is kicked.
-4. **Time is server-authoritative.** Reel Rush uses `workspace:GetServerTimeNow()` on both sides.
-   A client's claimed stop time is accepted only inside `[serverNow − maxLag, serverNow]`, where maxLag is capped at 250 ms, so a client can't stop the reel in the future.
-5. **DataStore** writes go through `UpdateAsync` with a session lock and retries with backoff.
-   Saves on leave, every 120 s, and in `BindToClose`.
+## Phase 9: Obstacle, boss and PvP floors
+- ⬜ 8 or more obstacle floors with depth bands
+- ⬜ 2 bosses (Forest Guardian, Magma Titan)
+- ⬜ Egg Brawl PvP floor with temporary items
 
-### Mobile and PC
-
-- All UI uses Scale sizing with `UIAspectRatioConstraint`, `UITextSizeConstraint` and tap targets of
-  48 px or more. Safe areas are respected through `ScreenGui.ScreenInsets = DeviceSafeInsets`.
-- Reel Rush accepts tap, click, Space, and ButtonA on a gamepad.
-- Neon lights are animated with a few `TweenService` tweens on shared parts, not per-frame loops.
-  Turn on `StreamingEnabled` for the large world.
-
-## Monetization plan (all cosmetic, nothing random for Robux)
-
-| Product | Type | Notes |
-|---|---|---|
-| VIP Membership | Game Pass | Sky Lounge access, gold name tag, +10% **Glow from play** (not purchasable Glow), VIP-only cabinet skin |
-| Dealer Outfits | Developer Product / Avatar shop | Tuxedo, neon vest, gold bow tie |
-| Aura & Trail FX | Developer Product | "Neon Halo", "Gold Dust", "Electric Steps" |
-| Cabinet Skins | Developer Product | Applies to Reel Rush cabinets you play on |
-| Pet Cosmetics | Developer Product | Hats, glows, name plates |
-| Private Room Decor | Developer Product | Wall art, lighting kits, furniture |
-
-**Never sold for Robux:** Glow, eggs, "luck" boosts, extra rolls.
+## Phase 10: UI, audio, animation polish
+## Phase 11: Hardening (anti-exploit pass, load tests, mobile performance)
+## Phase 12: Balancing, launch prep, first content update

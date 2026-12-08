@@ -36,59 +36,17 @@ Remotes.FolderName = "Remotes"
 
 Remotes.Definitions = {
 	-- Server → client pushes ----------------------------------------------------
-	ProfileUpdated = { Kind = "Event", Direction = "ServerToClient" },
-	Notify = { Kind = "Event", Direction = "ServerToClient" },
-
-	ReelRushRoundStarted = { Kind = "Event", Direction = "ServerToClient" },
-	ReelRushReelStopped = { Kind = "Event", Direction = "ServerToClient" },
-	ReelRushRoundEnded = { Kind = "Event", Direction = "ServerToClient" },
-	ReelRushClosed = { Kind = "Event", Direction = "ServerToClient" },
+	ProfileUpdated = { Kind = "Event", Direction = "ServerToClient" }, -- (snapshot)
+	Notify = { Kind = "Event", Direction = "ServerToClient" }, -- (text, kind)
+	BaseAssigned = { Kind = "Event", Direction = "ServerToClient" }, -- (baseModel, isFirstJoin)
+	CashCollected = { Kind = "Event", Direction = "ServerToClient" }, -- (amount, position)
 
 	-- Client → server intents ---------------------------------------------------
-	ReelRushStop = {
-		Kind = "Event",
-		Direction = "ClientToServer",
-		Args = {
-			{ Type = "int", Min = 1, Max = 5 }, -- reel index
-			{ Type = "number", Min = 0, Max = 1e10 }, -- client's GetServerTimeNow() at tap
-		},
-		Rate = { Capacity = 6, PerSecond = 4 },
-	},
-	ReelRushAction = {
-		Kind = "Event",
-		Direction = "ClientToServer",
-		Args = { { Type = "string", OneOf = { "again", "leave" } } },
-		Rate = { Capacity = 3, PerSecond = 1 },
-	},
-
-	-- Get Rich ------------------------------------------------------------------
-	BuyGenerator = {
-		Kind = "Event",
-		Direction = "ClientToServer",
-		Args = { { Type = "string", Max = 32 } }, -- generator id (checked against Config on the server)
-		Rate = { Capacity = 10, PerSecond = 6 },
-	},
-	GoPlatinum = {
+	GoHome = {
 		Kind = "Event",
 		Direction = "ClientToServer",
 		Args = {},
-		Rate = { Capacity = 2, PerSecond = 0.2 },
-	},
-	RichShout = {
-		Kind = "Event",
-		Direction = "ClientToServer",
-		Args = {},
-		Rate = { Capacity = 2, PerSecond = 0.25 },
-	},
-	RichShoutBroadcast = { Kind = "Event", Direction = "ServerToClient" }, -- (player)
-	RichBurst = { Kind = "Event", Direction = "ServerToClient" }, -- (kind, amount)
-	CoinCollected = { Kind = "Event", Direction = "ServerToClient" }, -- (position, value)
-
-	GetLeaderboard = {
-		Kind = "Function",
-		Direction = "ClientToServer",
-		Args = { { Type = "string", OneOf = { "global", "weekly", "friends", "level", "rich" } } },
-		Rate = { Capacity = 8, PerSecond = 1 },
+		Rate = { Capacity = 2, PerSecond = 0.5 },
 	},
 	GetProfile = {
 		Kind = "Function",

@@ -11,8 +11,8 @@ local Config = require(ReplicatedStorage.Shared.Config)
 local Theme = {}
 
 Theme.Colors = Config.Colors
-Theme.FontBold = Enum.Font.GothamBlack
-Theme.FontMedium = Enum.Font.GothamMedium
+Theme.FontBold = Enum.Font.FredokaOne
+Theme.FontMedium = Enum.Font.GothamBold
 Theme.MinTap = 48 -- px
 
 -- Creates an instance with properties and children in one call.
@@ -41,7 +41,7 @@ end
 
 function Theme.stroke(color: Color3?, thickness: number?): UIStroke
 	return Theme.make("UIStroke", {
-		Color = color or Theme.Colors.Purple,
+		Color = color or Theme.Colors.Clover,
 		Thickness = thickness or 2,
 		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
 	})
@@ -71,8 +71,8 @@ end
 function Theme.panel(props: { [string]: any }): Frame
 	local frame = Theme.make("Frame", props, {
 		Theme.corner(0.08),
-		Theme.stroke(Theme.Colors.Purple, 2),
-		Theme.gradient(Theme.Colors.PanelLight, Theme.Colors.Void, 90),
+		Theme.stroke(Theme.Colors.Clover, 2),
+		Theme.gradient(Theme.Colors.PanelLight, Theme.Colors.Night, 90),
 	})
 	frame.BackgroundColor3 = Color3.new(1, 1, 1)
 	return frame
@@ -93,7 +93,7 @@ end
 
 -- A neon button with hover and press tweens. `onClick` fires on mouse, touch and gamepad.
 function Theme.button(props: { [string]: any }, onClick: () -> ()): TextButton
-	local accent: Color3 = props.Accent or Theme.Colors.Purple
+	local accent: Color3 = props.Accent or Theme.Colors.Clover
 	props.Accent = nil
 	local base = {
 		AutoButtonColor = false,
@@ -107,7 +107,7 @@ function Theme.button(props: { [string]: any }, onClick: () -> ()): TextButton
 	end
 	local btn: TextButton = Theme.make("TextButton", base, {
 		Theme.corner(0.3),
-		Theme.stroke(Theme.Colors.Gold, 1.5),
+		Theme.stroke(Theme.Colors.Brass, 1.5),
 		Theme.make("UIPadding", {
 			PaddingLeft = UDim.new(0.08, 0),
 			PaddingRight = UDim.new(0.08, 0),
@@ -151,7 +151,7 @@ function Theme.modal(name: string, title: string, aspect: number?): (ScreenGui, 
 	local titleLabel = Theme.label({
 		Name = "Title",
 		Font = Theme.FontBold,
-		TextColor3 = Theme.Colors.Gold,
+		TextColor3 = Theme.Colors.Brass,
 		Position = UDim2.fromScale(0.05, 0.02),
 		Size = UDim2.fromScale(0.75, 0.1),
 		TextXAlignment = Enum.TextXAlignment.Left,

@@ -6,14 +6,13 @@
 local Services = script.Parent:WaitForChild("Services")
 
 local ORDER = {
-	"RemoteGuard", -- creates and secures all remotes
+	"RemoteGuard", -- creates and secures every remote
 	"PolicyGate", -- PolicyService cache
-	"DataService", -- profiles (yields per player, not here)
-	"ProgressionService", -- Glow, XP, leaderstats
-	"LeaderboardService", -- ordered stores and boards
-	"RichService", -- vault plots, money makers, coins, Glow Rain, milestones
-	"WorldService", -- lighting and placeholder lounge (tags cabinets)
-	"ReelRushService", -- arcade timing cabinets
+	"DataService", -- player profiles (players load in Start, after every Init)
+	"EconomyService", -- Cash, leaderstats, client snapshots
+	"LobbyService", -- lighting and lobby geometry
+	"BaseService", -- personal bases, spawning, Cash Pad
+	-- Phase 2+: "ElevatorService", "RunManager", "FloorService", "EggService", …
 }
 
 local services = {}

@@ -20,34 +20,41 @@ local Signal = require(ReplicatedStorage.Shared.Signal)
 
 local DataService = {}
 
-DataService.ProfileLoaded = Signal.new() -- (player, data)
+DataService.ProfileLoaded = Signal.new() -- (player, data, isFirstJoin)
 DataService.ProfileChanged = Signal.new() -- (player, data)
 
 local SCHEMA_VERSION = 1
 
 local DEFAULT_DATA = {
 	Version = SCHEMA_VERSION,
-	Glow = Config.Currency.StartingAmount,
-	Xp = 0,
-	Level = 1,
+	Cash = Config.Currency.StartingAmount,
+	StoredCash = 0, -- income waiting at the base's Cash Pad
+	LastIncomeAt = 0, -- unix time of the last income tick (for capped offline income)
 	Stats = {
-		ReelRushBest = 0,
-		ReelRushRounds = 0,
-		ReelRushPerfects = 0,
-		TotalPlaySeconds = 0,
+		FloorsEscaped = 0,
+		DeepestDepth = 0,
+		EggsFound = 0,
+		Hatches = 0,
+		Steals = 0,
+		TimesStolenFrom = 0,
+		PlaySeconds = 0,
 	},
-	Pets = {}, -- [petUid] = { Id, Level, Xp, Evolved }
-	EquippedPets = {},
-	Cosmetics = {}, -- [cosmeticId] = true
-	Achievements = {}, -- [achievementId] = unixTime
-	Daily = { Day = 0, Streak = 0, Challenges = {} },
-	ProcessedReceipts = {}, -- [purchaseId] = unixTime (for idempotent ProcessReceipt)
+	Eggs = {}, -- [uid] = { Type, FoundAt }       (Phase 4)
+	Incubators = {}, -- [slot] = { EggUid, Type, StartedAt, Duration }   (Phase 5)
+	Creatures = {}, -- [uid] = { Id, Mutation, Pad, HatchedAt, Vaulted }   (Phase 6)
+	Index = {}, -- [creatureId] = { Count, Mutations = {} }   (Phase 6)
+	Base = {
+		Level = 1,
+		Theme = "Default",
+		Security = { Lock = 1, Alarm = 0, Cameras = 0, Traps = 0 },
+	},
+	Upgrades = { Carry = 2, IncubatorSpeed = 0 },
+	Cosmetics = {},
+	Achievements = {},
+	Daily = {},
+	ProcessedReceipts = {}, -- [purchaseId] = unixTime (idempotent ProcessReceipt)
+	TutorialDone = false,
 	FirstJoin = 0,
-	-- Get Rich
-	TotalEarned = 0, -- lifetime Glow earned (never decreases; used for milestones and the Richest board)
-	Generators = {}, -- [generatorId] = count owned
-	Rebirths = 0,
-	Milestones = {}, -- [amountAsString] = true
 }
 
 type Profile = {
@@ -137,7 +144,7 @@ local function saveProfile(player: Player, release: boolean)
 		return
 	end
 	local data = profile.Data
-	data.Stats.TotalPlaySeconds += os.time() - profile.JoinedAt
+	data.Stats.PlaySeconds += os.time() - profile.JoinedAt
 	profile.JoinedAt = os.time()
 	local s = store :: DataStore
 	withRetries("save " .. player.UserId, function()
@@ -197,11 +204,12 @@ local function onPlayerAdded(player: Player)
 
 	local d = data :: { [string]: any }
 	reconcile(d, DEFAULT_DATA)
-	if d.FirstJoin == 0 then
+	local isNew = d.FirstJoin == 0
+	if isNew then
 		d.FirstJoin = os.time()
 	end
 	profiles[player] = { Data = d, Persistent = persistent, Released = false, JoinedAt = os.time() }
-	DataService.ProfileLoaded:Fire(player, d)
+	DataService.ProfileLoaded:Fire(player, d, isNew)
 end
 
 local function onPlayerRemoving(player: Player)

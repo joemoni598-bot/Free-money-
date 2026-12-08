@@ -1,0 +1,2362 @@
+<roblox xmlns:xmime="http://www.w3.org/2005/05/xmlmime" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://www.roblox.com/roblox.xsd" version="4"><Item class="ReplicatedStorage" referent="RBX00000005"><Properties><string name="Name">ReplicatedStorage</string></Properties><Item class="Folder" referent="RBX00000004"><Properties><string name="Name">Shared</string></Properties><Item class="ModuleScript" referent="RBX00000000"><Properties><string name="Name">Config</string><ProtectedString name="Source"><![CDATA[--!nonstrict
+-- Config: game-wide tunables, shared by server and client. Never put secrets here, because clients
+-- can read this module. Content catalogs (floors, eggs, creatures) will live in Shared/Content.
+
+local Config = {}
+
+Config.GameName = "MY LUCKY DAY"
+Config.MaxPlayers = 8 -- set the same value in Creator Hub → Places → Server Size
+
+--------------------------------------------------------------------------------
+-- Visual identity: Art Deco brass, velvet, and clover green
+--------------------------------------------------------------------------------
+Config.Colors = {
+	Night = Color3.fromRGB(14, 16, 24), -- UI backdrops
+	Panel = Color3.fromRGB(26, 30, 44),
+	PanelLight = Color3.fromRGB(44, 50, 70),
+	Clover = Color3.fromRGB(60, 220, 120), -- signature green
+	CloverDark = Color3.fromRGB(20, 110, 60),
+	Brass = Color3.fromRGB(230, 180, 80),
+	Velvet = Color3.fromRGB(130, 30, 60),
+	Marble = Color3.fromRGB(235, 232, 225),
+	White = Color3.fromRGB(245, 245, 250),
+	Muted = Color3.fromRGB(150, 155, 175),
+	Good = Color3.fromRGB(90, 255, 160),
+	Bad = Color3.fromRGB(255, 85, 100),
+	Danger = Color3.fromRGB(255, 60, 40),
+}
+
+-- Rarity colors (used from Phase 4 onward)
+Config.Rarities = {
+	{ Name = "Common", Color = Color3.fromRGB(190, 190, 200) },
+	{ Name = "Uncommon", Color = Color3.fromRGB(90, 220, 110) },
+	{ Name = "Rare", Color = Color3.fromRGB(70, 150, 255) },
+	{ Name = "Epic", Color = Color3.fromRGB(170, 80, 255) },
+	{ Name = "Legendary", Color = Color3.fromRGB(255, 190, 40) },
+	{ Name = "Mythic", Color = Color3.fromRGB(255, 60, 70) },
+	{ Name = "Secret", Color = Color3.fromRGB(20, 20, 20) },
+	{ Name = "Celestial", Color = Color3.fromRGB(255, 255, 255) },
+}
+
+--------------------------------------------------------------------------------
+-- Currency: Cash is earned by playing. It is never sold for Robux, and eggs can never be bought.
+--------------------------------------------------------------------------------
+Config.Currency = {
+	Name = "Cash",
+	Symbol = "$",
+	StartingAmount = 100,
+	MaxAmount = 1e15,
+}
+
+--------------------------------------------------------------------------------
+-- Data
+--------------------------------------------------------------------------------
+Config.Data = {
+	StoreName = "MLD_Profiles_v2",
+	AutosaveSeconds = 120,
+	SessionLockSeconds = 30 * 60,
+	MaxRetries = 5,
+}
+
+--------------------------------------------------------------------------------
+-- Lobby & bases
+-- Bases sit in a ring around the central elevator. Each base's front (its door) faces the elevator.
+--------------------------------------------------------------------------------
+Config.Lobby = {
+	PlazaRadius = 46, -- round plaza around the elevator
+	ElevatorPlinthSize = Vector3.new(18, 1, 18),
+}
+
+Config.Base = {
+	Count = 8, -- one per player (matches MaxPlayers)
+	RingRadius = 120, -- distance from the lobby center to each base center
+	Size = Vector3.new(56, 1, 48), -- width (X) × depth (Z) of the base floor
+	WallHeight = 14,
+	DoorWidth = 10,
+	StartingPads = 8, -- creature display pads at Base Level 1
+	StartingIncubators = 2,
+	-- Placeholder income until creatures exist (Phase 7 replaces this with creature income).
+	StarterIncomePerSecond = 1,
+	OfflineIncomeCapSeconds = 2 * 60 * 60,
+	CashPadCooldown = 1,
+}
+
+Config.GamePasses = {
+	VIP = 0, -- fill in after creating the pass in Creator Hub
+}
+
+return Config
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000001"><Properties><string name="Name">Format</string><ProtectedString name="Source"><![CDATA[--!strict
+-- Format: number and time formatting used by UI on both server (signs) and client (HUD).
+
+local Format = {}
+
+local UNITS = { "", "K", "M", "B", "T", "Qd" }
+
+-- 950 → "950", 1234 → "1.23K", 45600 → "45.6K", 7.8e6 → "7.80M"
+function Format.Short(n: number): string
+	local negative = n < 0
+	n = math.abs(n)
+	local i = 1
+	while n >= 1000 and i < #UNITS do
+		n /= 1000
+		i += 1
+	end
+	local s
+	if i == 1 then
+		s = tostring(math.floor(n))
+	elseif n < 10 then
+		s = ("%.2f"):format(n) .. UNITS[i]
+	elseif n < 100 then
+		s = ("%.1f"):format(n) .. UNITS[i]
+	else
+		s = ("%.0f"):format(math.floor(n)) .. UNITS[i]
+	end
+	return (if negative then "-" else "") .. s
+end
+
+-- 1234567 → "1,234,567"
+function Format.Commas(n: number): string
+	local s = tostring(math.floor(math.abs(n)))
+	local out = s:reverse():gsub("(%d%d%d)", "%1,"):reverse()
+	if out:sub(1, 1) == "," then
+		out = out:sub(2)
+	end
+	return (if n < 0 then "-" else "") .. out
+end
+
+-- 75 → "1m 15s", 3700 → "1h 1m"
+function Format.Duration(seconds: number): string
+	seconds = math.max(0, math.floor(seconds))
+	local h = seconds // 3600
+	local m = (seconds % 3600) // 60
+	local s = seconds % 60
+	if h > 0 then
+		return ("%dh %dm"):format(h, m)
+	elseif m > 0 then
+		return ("%dm %ds"):format(m, s)
+	end
+	return ("%ds"):format(s)
+end
+
+return Format
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000002"><Properties><string name="Name">Remotes</string><ProtectedString name="Source"><![CDATA[--!strict
+-- Remotes: the single registry of every network endpoint.
+--
+-- The server (RemoteGuard) creates the instances, validates every argument against the
+-- schema below, and rate-limits each player before a handler runs. Clients call
+-- Remotes.Get(name), which waits for the instance to replicate.
+--
+-- Arg spec fields:
+--   Type  = "int" | "number" | "string" | "boolean"
+--   Min / Max   (numbers: value range; strings: length range)
+--   OneOf       (strings: allowed values)
+--   Optional    (nil allowed)
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+
+export type ArgSpec = {
+	Type: string,
+	Min: number?,
+	Max: number?,
+	OneOf: { string }?,
+	Optional: boolean?,
+}
+
+export type Definition = {
+	Kind: "Event" | "Function",
+	Direction: "ClientToServer" | "ServerToClient",
+	Args: { ArgSpec }?,
+	-- Token bucket: Capacity burst, refilled at PerSecond.
+	Rate: { Capacity: number, PerSecond: number }?,
+}
+
+local Remotes = {}
+
+Remotes.FolderName = "Remotes"
+
+Remotes.Definitions = {
+	-- Server → client pushes ----------------------------------------------------
+	ProfileUpdated = { Kind = "Event", Direction = "ServerToClient" }, -- (snapshot)
+	Notify = { Kind = "Event", Direction = "ServerToClient" }, -- (text, kind)
+	BaseAssigned = { Kind = "Event", Direction = "ServerToClient" }, -- (baseModel, isFirstJoin)
+	CashCollected = { Kind = "Event", Direction = "ServerToClient" }, -- (amount, position)
+
+	-- Client → server intents ---------------------------------------------------
+	GoHome = {
+		Kind = "Event",
+		Direction = "ClientToServer",
+		Args = {},
+		Rate = { Capacity = 2, PerSecond = 0.5 },
+	},
+	GetProfile = {
+		Kind = "Function",
+		Direction = "ClientToServer",
+		Args = {},
+		Rate = { Capacity = 3, PerSecond = 0.5 },
+	},
+} :: { [string]: Definition }
+
+local function getFolder(): Folder
+	if RunService:IsServer() then
+		local folder = ReplicatedStorage:FindFirstChild(Remotes.FolderName)
+		if not folder then
+			folder = Instance.new("Folder")
+			folder.Name = Remotes.FolderName
+			folder.Parent = ReplicatedStorage
+		end
+		return folder :: Folder
+	end
+	return ReplicatedStorage:WaitForChild(Remotes.FolderName) :: Folder
+end
+
+-- Returns the RemoteEvent / RemoteFunction instance for a declared remote.
+function Remotes.Get(name: string): Instance
+	local def = Remotes.Definitions[name]
+	assert(def, "Unknown remote: " .. name)
+	local folder = getFolder()
+	if RunService:IsServer() then
+		local existing = folder:FindFirstChild(name)
+		if existing then
+			return existing
+		end
+		local inst: Instance = if def.Kind == "Event" then Instance.new("RemoteEvent") else Instance.new("RemoteFunction")
+		inst.Name = name
+		inst.Parent = folder
+		return inst
+	end
+	return folder:WaitForChild(name)
+end
+
+return Remotes
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000003"><Properties><string name="Name">Signal</string><ProtectedString name="Source"><![CDATA[--!strict
+-- Signal: a minimal synchronous event used for server-side service communication.
+
+export type Connection = { Disconnect: (self: Connection) -> () }
+
+local Signal = {}
+Signal.__index = Signal
+
+export type Signal = typeof(setmetatable({} :: { _handlers: { [number]: (...any) -> () }, _nextId: number }, Signal))
+
+function Signal.new(): Signal
+	return setmetatable({ _handlers = {}, _nextId = 0 }, Signal)
+end
+
+function Signal.Connect(self: Signal, handler: (...any) -> ()): Connection
+	self._nextId += 1
+	local id = self._nextId
+	self._handlers[id] = handler
+	return {
+		Disconnect = function(_: Connection)
+			self._handlers[id] = nil
+		end,
+	}
+end
+
+function Signal.Fire(self: Signal, ...: any)
+	for _, handler in self._handlers do
+		task.spawn(handler, ...)
+	end
+end
+
+return Signal
+]]></ProtectedString></Properties></Item></Item></Item><Item class="ServerScriptService" referent="RBX0000000F"><Properties><string name="Name">ServerScriptService</string></Properties><Item class="Folder" referent="RBX0000000E"><Properties><string name="Name">Server</string></Properties><Item class="Script" referent="RBX00000006"><Properties><string name="Name">Main</string><ProtectedString name="Source"><![CDATA[--!strict
+-- Server bootstrap: initializes services in dependency order.
+-- Each service exposes Init() and optionally Start(). Remotes are created first so clients never
+-- wait on missing ones.
+
+local Services = script.Parent:WaitForChild("Services")
+
+local ORDER = {
+	"RemoteGuard", -- creates and secures every remote
+	"PolicyGate", -- PolicyService cache
+	"DataService", -- player profiles (players load in Start, after every Init)
+	"EconomyService", -- Cash, leaderstats, client snapshots
+	"LobbyService", -- lighting and lobby geometry
+	"BaseService", -- personal bases, spawning, Cash Pad
+	-- Phase 2+: "ElevatorService", "RunManager", "FloorService", "EggService", …
+}
+
+local services = {}
+for _, name in ORDER do
+	local module = Services:FindFirstChild(name)
+	assert(module and module:IsA("ModuleScript"), "Missing service " .. name)
+	local service = require(module) :: any
+	services[name] = service
+	local ok, err = pcall(service.Init)
+	if not ok then
+		warn(("[Main] %s.Init failed: %s"):format(name, tostring(err)))
+	end
+end
+
+-- Start runs after every Init, so all listeners are connected before players load.
+for _, name in ORDER do
+	local service = services[name]
+	if service.Start then
+		task.spawn(service.Start)
+	end
+end
+
+print("[MY LUCKY DAY] server ready")
+]]></ProtectedString></Properties></Item><Item class="Folder" referent="RBX0000000D"><Properties><string name="Name">Services</string></Properties><Item class="ModuleScript" referent="RBX00000007"><Properties><string name="Name">BaseService</string><ProtectedString name="Source"><![CDATA[--!strict
+-- BaseService: personal bases.
+--   * Builds Config.Base.Count bases in a ring around the lobby, each with its door facing the elevator.
+--   * Assigns a free base when a player's profile loads and frees it when they leave.
+--   * Spawns you at your base (and again after every respawn). GoHome teleports you back.
+--   * Cash Pad: income collects in data.StoredCash, and stepping on your pad collects it.
+--     (Phase 1 uses a small starter income; Phase 7 replaces it with creature income.)
+--
+-- Base layout, in local space (-Z faces the elevator, +Z is the back wall):
+--   front wall with doorway, Cash Pad by the door, display pads in two rows,
+--   incubators and the Egg Shelf at the back, upgrade terminal in the back corner.
+
+local CollectionService = game:GetService("CollectionService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Config = require(ReplicatedStorage.Shared.Config)
+local Format = require(ReplicatedStorage.Shared.Format)
+local Signal = require(ReplicatedStorage.Shared.Signal)
+
+local DataService = require(script.Parent.DataService)
+local EconomyService = require(script.Parent.EconomyService)
+local LobbyService = require(script.Parent.LobbyService)
+local RemoteGuard = require(script.Parent.RemoteGuard)
+
+local BaseService = {}
+
+BaseService.BaseAssigned = Signal.new() -- (player, base)
+BaseService.BaseReleased = Signal.new() -- (player, base)
+
+local C = Config.Colors
+local B = Config.Base
+
+export type Base = {
+	Index: number,
+	Owner: Player?,
+	Model: Model,
+	Origin: CFrame,
+	SignLabel: TextLabel,
+	CashLabel: TextLabel,
+	CashPad: BasePart,
+	Pads: { BasePart },
+	Incubators: { BasePart },
+	SpawnCFrame: CFrame,
+}
+
+local bases: { Base } = {}
+local baseOf: { [Player]: Base } = {}
+local lastCollect: { [Player]: number } = {}
+local characterConns: { [Player]: RBXScriptConnection } = {}
+
+--------------------------------------------------------------------------------
+-- Building
+--------------------------------------------------------------------------------
+local function part(props: { [string]: any }): Part
+	local p = Instance.new("Part")
+	p.Anchored = true
+	p.TopSurface = Enum.SurfaceType.Smooth
+	p.BottomSurface = Enum.SurfaceType.Smooth
+	local parent = props.Parent
+	props.Parent = nil
+	for k, v in props do
+		(p :: any)[k] = v
+	end
+	p.Parent = parent
+	return p
+end
+
+local function billboard(adornee: BasePart, text: string, color: Color3, offset: number): TextLabel
+	local bb = Instance.new("BillboardGui")
+	bb.Size = UDim2.fromOffset(200, 50)
+	bb.StudsOffset = Vector3.new(0, offset, 0)
+	bb.MaxDistance = 60
+	bb.LightInfluence = 0
+	bb.Parent = adornee
+	local label = Instance.new("TextLabel")
+	label.Size = UDim2.fromScale(1, 1)
+	label.BackgroundTransparency = 1
+	label.Font = Enum.Font.FredokaOne
+	label.TextScaled = true
+	label.TextColor3 = color
+	label.Text = text
+	label.Parent = bb
+	local stroke = Instance.new("UIStroke")
+	stroke.Thickness = 2
+	stroke.Color = C.Night
+	stroke.Parent = label
+	return label
+end
+
+-- Display pad positions for up to 30 pads (two side rows, then a center row).
+-- Base Level 1 uses the first B.StartingPads.
+function BaseService.PadLocalPositions(count: number): { Vector3 }
+	local out = {}
+	local halfW = B.Size.X / 2
+	local rowZ = { -8, -1, 6, 13 } -- from the front of the base toward the back
+	for _, z in rowZ do
+		for _, x in { -halfW + 6, -halfW + 13, halfW - 13, halfW - 6 } do
+			table.insert(out, Vector3.new(x, 0, z))
+		end
+	end
+	for _, z in rowZ do
+		for _, x in { -4, 4 } do
+			table.insert(out, Vector3.new(x, 0, z + 3))
+		end
+	end
+	while #out > count do
+		table.remove(out)
+	end
+	return out
+end
+
+local function buildBase(index: number, root: Folder): Base
+	local angle = (index - 1) / B.Count * math.pi * 2
+	local center = Vector3.new(math.cos(angle), 0, math.sin(angle)) * B.RingRadius
+	-- LookVector (-Z) points at the elevator. +Z is the back of the base.
+	local origin = CFrame.lookAt(center, Vector3.new(0, 0, 0))
+	local halfW, halfD = B.Size.X / 2, B.Size.Z / 2
+	local h = B.WallHeight
+
+	local model = Instance.new("Model")
+	model.Name = "Base_" .. index
+
+	local floor = part({
+		Name = "Floor",
+		Size = Vector3.new(B.Size.X, 1, B.Size.Z),
+		CFrame = origin * CFrame.new(0, 0, 0),
+		Color = C.Marble,
+		Material = Enum.Material.Marble,
+		Parent = model,
+	})
+	model.PrimaryPart = floor
+	-- Clover-green trim around the floor edge
+	part({
+		Name = "Trim",
+		Size = Vector3.new(B.Size.X + 1, 0.4, B.Size.Z + 1),
+		CFrame = origin * CFrame.new(0, -0.1, 0),
+		Color = C.CloverDark,
+		Material = Enum.Material.SmoothPlastic,
+		Parent = model,
+	})
+
+	-- Walls: a solid lower band plus glass above, so passers-by can admire (and plan to steal) your creatures.
+	local function wall(size: Vector3, cf: CFrame)
+		part({
+			Name = "WallLower",
+			Size = Vector3.new(size.X, 3, size.Z),
+			CFrame = origin * cf * CFrame.new(0, 2, 0),
+			Color = C.Velvet,
+			Material = Enum.Material.SmoothPlastic,
+			Parent = model,
+		})
+		part({
+			Name = "WallGlass",
+			Size = Vector3.new(size.X, h - 3, size.Z),
+			CFrame = origin * cf * CFrame.new(0, 3.5 + (h - 3) / 2, 0),
+			Color = Color3.fromRGB(200, 230, 255),
+			Material = Enum.Material.Glass,
+			Transparency = 0.65,
+			Parent = model,
+		})
+	end
+	wall(Vector3.new(B.Size.X, 0, 1), CFrame.new(0, 0, halfD - 0.5)) -- back
+	wall(Vector3.new(1, 0, B.Size.Z), CFrame.new(-halfW + 0.5, 0, 0)) -- left
+	wall(Vector3.new(1, 0, B.Size.Z), CFrame.new(halfW - 0.5, 0, 0)) -- right
+	local sideW = (B.Size.X - B.DoorWidth) / 2
+	wall(Vector3.new(sideW, 0, 1), CFrame.new(-halfW + sideW / 2, 0, -halfD + 0.5)) -- front left
+	wall(Vector3.new(sideW, 0, 1), CFrame.new(halfW - sideW / 2, 0, -halfD + 0.5)) -- front right
+
+	-- Roof frame (brass beams) so the base reads as a building from the lobby
+	part({
+		Name = "RoofBeamFront",
+		Size = Vector3.new(B.Size.X, 1, 1.2),
+		CFrame = origin * CFrame.new(0, h + 1, -halfD + 0.5),
+		Color = C.Brass,
+		Material = Enum.Material.Metal,
+		Parent = model,
+	})
+
+	-- Door frame and the owner sign above the doorway (front face = -Z = toward the elevator)
+	for _, x in { -B.DoorWidth / 2 - 0.4, B.DoorWidth / 2 + 0.4 } do
+		part({
+			Name = "DoorPost",
+			Size = Vector3.new(0.8, h, 1.6),
+			CFrame = origin * CFrame.new(x, h / 2 + 0.5, -halfD + 0.5),
+			Color = C.Brass,
+			Material = Enum.Material.Metal,
+			Parent = model,
+		})
+	end
+	local signBoard = part({
+		Name = "SignBoard",
+		Size = Vector3.new(B.DoorWidth + 14, 4, 0.6),
+		CFrame = origin * CFrame.new(0, h + 3.5, -halfD - 0.2),
+		Color = C.Night,
+		Material = Enum.Material.SmoothPlastic,
+		Parent = model,
+	})
+	local signLabel = LobbyService.Sign(signBoard, Enum.NormalId.Front, "AVAILABLE", C.Brass)
+
+	-- Security door slot (Phase 8). For now a clover-green arch marks the entrance.
+	part({
+		Name = "DoorSlot",
+		Size = Vector3.new(B.DoorWidth, 0.2, 2),
+		CFrame = origin * CFrame.new(0, 0.6, -halfD + 0.5),
+		Color = C.Clover,
+		Material = Enum.Material.Neon,
+		CanCollide = false,
+		Parent = model,
+	})
+
+	-- Cash Pad, just inside the door on the left
+	local cashPad = part({
+		Name = "CashPad",
+		Size = Vector3.new(6, 0.4, 6),
+		CFrame = origin * CFrame.new(-B.DoorWidth / 2 - 5, 0.7, -halfD + 5),
+		Color = C.Clover,
+		Material = Enum.Material.Neon,
+		Parent = model,
+	})
+	local cashLabel = billboard(cashPad, "$0", C.Good, 3)
+	billboard(cashPad, "STEP TO COLLECT", C.White, 1.6).TextTransparency = 0.2
+	CollectionService:AddTag(cashPad, "CashPad")
+
+	-- Creature display pads
+	local pads = {}
+	for i, lp in BaseService.PadLocalPositions(B.StartingPads) do
+		local pad = part({
+			Name = "Pad_" .. i,
+			Shape = Enum.PartType.Cylinder,
+			Size = Vector3.new(1, 5, 5),
+			CFrame = origin * CFrame.new(lp + Vector3.new(0, 1, 0)) * CFrame.Angles(0, 0, math.pi / 2),
+			Color = C.Marble,
+			Material = Enum.Material.Marble,
+			Parent = model,
+		})
+		pad:SetAttribute("PadIndex", i)
+		part({
+			Name = "PadRim",
+			Shape = Enum.PartType.Cylinder,
+			Size = Vector3.new(0.3, 5.6, 5.6),
+			CFrame = origin * CFrame.new(lp + Vector3.new(0, 0.6, 0)) * CFrame.Angles(0, 0, math.pi / 2),
+			Color = C.CloverDark,
+			Material = Enum.Material.Neon,
+			Parent = model,
+		})
+		table.insert(pads, pad)
+	end
+
+	-- Incubators along the back wall (glass domes on brass bases)
+	local incubators = {}
+	for i = 1, B.StartingIncubators do
+		local x = -halfW + 8 + (i - 1) * 9
+		local baseCf = origin * CFrame.new(x, 1.5, halfD - 5)
+		local inc = part({
+			Name = "Incubator_" .. i,
+			Size = Vector3.new(5, 2, 5),
+			CFrame = baseCf,
+			Color = C.Brass,
+			Material = Enum.Material.Metal,
+			Parent = model,
+		})
+		inc:SetAttribute("IncubatorIndex", i)
+		part({
+			Name = "Dome",
+			Shape = Enum.PartType.Ball,
+			Size = Vector3.one * 4.6,
+			CFrame = baseCf * CFrame.new(0, 2, 0),
+			Color = Color3.fromRGB(200, 240, 255),
+			Material = Enum.Material.Glass,
+			Transparency = 0.6,
+			CanCollide = false,
+			Parent = model,
+		})
+		billboard(inc, "INCUBATOR " .. i .. "\n(empty)", C.White, 5.5)
+		table.insert(incubators, inc)
+	end
+
+	-- Egg Shelf along the back wall, right side
+	local shelf = part({
+		Name = "EggShelf",
+		Size = Vector3.new(16, 3, 3),
+		CFrame = origin * CFrame.new(halfW - 14, 2, halfD - 3),
+		Color = Color3.fromRGB(110, 70, 40),
+		Material = Enum.Material.Wood,
+		Parent = model,
+	})
+	billboard(shelf, "EGG SHELF", C.Brass, 3.5)
+
+	-- Upgrade terminal in the back-right corner (opens in Phase 7)
+	local terminal = part({
+		Name = "UpgradeTerminal",
+		Size = Vector3.new(3, 5, 2),
+		CFrame = origin * CFrame.new(halfW - 4, 3, halfD - 3) * CFrame.Angles(0, math.rad(200), 0),
+		Color = C.Night,
+		Material = Enum.Material.SmoothPlastic,
+		Parent = model,
+	})
+	billboard(terminal, "UPGRADES\n(coming soon)", C.Clover, 4.5)
+
+	-- Spawn point: inside the base near the back, facing the door.
+	local spawnCFrame = origin * CFrame.new(0, 4, halfD - 12)
+
+	model:SetAttribute("BaseIndex", index)
+	-- Always replicated, even with StreamingEnabled, so the client can find its base right away.
+	model.ModelStreamingMode = Enum.ModelStreamingMode.Persistent
+	model.Parent = root
+	CollectionService:AddTag(model, "PlayerBase")
+
+	return {
+		Index = index,
+		Owner = nil,
+		Model = model,
+		Origin = origin,
+		SignLabel = signLabel,
+		CashLabel = cashLabel,
+		CashPad = cashPad,
+		Pads = pads,
+		Incubators = incubators,
+		SpawnCFrame = spawnCFrame,
+	}
+end
+
+--------------------------------------------------------------------------------
+-- Ownership
+--------------------------------------------------------------------------------
+function BaseService.GetBase(player: Player): Base?
+	return baseOf[player]
+end
+
+function BaseService.GetBaseByModel(model: Instance): Base?
+	for _, b in bases do
+		if b.Model == model then
+			return b
+		end
+	end
+	return nil
+end
+
+-- Teleports a player's character into their base. Returns true if it worked.
+function BaseService.SendHome(player: Player): boolean
+	local base = baseOf[player]
+	local char = player.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if not base or not char or not hum or hum.Health <= 0 then
+		return false
+	end
+	char:PivotTo(base.SpawnCFrame)
+	return true
+end
+
+local function refreshCashLabel(base: Base, data: { [string]: any })
+	base.CashLabel.Text = Config.Currency.Symbol .. Format.Short(data.StoredCash)
+end
+
+local function assign(player: Player, data: { [string]: any }, isNew: boolean)
+	local base: Base? = nil
+	for _, b in bases do
+		if not b.Owner then
+			base = b
+			break
+		end
+	end
+	if not base then
+		-- Can only happen if Server Size is larger than the base count.
+		warn("[BaseService] no free base for " .. player.Name .. "; set Server Size to " .. B.Count)
+		RemoteGuard.Notify(player, "This server is full of bases. Please join another server.", "error")
+		return
+	end
+	local b = base :: Base
+	b.Owner = player
+	baseOf[player] = b
+	b.Model:SetAttribute("OwnerUserId", player.UserId)
+	b.Model:SetAttribute("OwnerName", player.DisplayName)
+	b.SignLabel.Text = string.upper(player.DisplayName) .. "'S BASE"
+	refreshCashLabel(b, data)
+
+	-- Offline income (capped) since the last session.
+	if data.LastIncomeAt > 0 then
+		local away = math.clamp(os.time() - data.LastIncomeAt, 0, B.OfflineIncomeCapSeconds)
+		data.StoredCash += math.floor(away * BaseService.IncomePerSecond(player, data) * 0.5) -- 50% offline rate
+	end
+	data.LastIncomeAt = os.time()
+
+	-- Spawn at the base now and after every respawn.
+	characterConns[player] = player.CharacterAdded:Connect(function(char)
+		char:WaitForChild("HumanoidRootPart", 10)
+		task.wait() -- let the default spawn finish first
+		BaseService.SendHome(player)
+	end)
+	BaseService.SendHome(player)
+
+	RemoteGuard.FireClient("BaseAssigned", player, b.Model, isNew)
+	if isNew then
+		RemoteGuard.Notify(player, "Welcome to MY LUCKY DAY! This is your base.", "good")
+	end
+	BaseService.BaseAssigned:Fire(player, b)
+end
+
+local function release(player: Player)
+	local b = baseOf[player]
+	if characterConns[player] then
+		characterConns[player]:Disconnect()
+		characterConns[player] = nil
+	end
+	lastCollect[player] = nil
+	if not b then
+		return
+	end
+	baseOf[player] = nil
+	b.Owner = nil
+	b.Model:SetAttribute("OwnerUserId", nil)
+	b.Model:SetAttribute("OwnerName", nil)
+	b.SignLabel.Text = "AVAILABLE"
+	b.CashLabel.Text = "$0"
+	BaseService.BaseReleased:Fire(player, b)
+end
+
+--------------------------------------------------------------------------------
+-- Income & Cash Pad
+--------------------------------------------------------------------------------
+
+-- Income per second that accrues at the Cash Pad. Phase 7 replaces this with creature income.
+function BaseService.IncomePerSecond(_player: Player, _data: { [string]: any }): number
+	return B.StarterIncomePerSecond
+end
+
+local function onCashPadTouched(base: Base, hit: BasePart)
+	local char = hit.Parent
+	local player = char and Players:GetPlayerFromCharacter(char)
+	if not player or base.Owner ~= player then
+		return -- only the owner can collect, and visitors do nothing
+	end
+	local now = os.clock()
+	if now - (lastCollect[player] or 0) < B.CashPadCooldown then
+		return
+	end
+	lastCollect[player] = now
+	local data = DataService.Get(player)
+	if not data or data.StoredCash < 1 then
+		return
+	end
+	local amount = math.floor(data.StoredCash)
+	data.StoredCash -= amount
+	local added = EconomyService.AddCash(player, amount, "CashPad")
+	refreshCashLabel(base, data)
+	RemoteGuard.FireClient("CashCollected", player, added, base.CashPad.Position)
+end
+
+--------------------------------------------------------------------------------
+-- Init
+--------------------------------------------------------------------------------
+function BaseService.Init()
+	local root = Instance.new("Folder")
+	root.Name = "Bases"
+	root.Parent = workspace
+	for i = 1, B.Count do
+		local b = buildBase(i, root)
+		table.insert(bases, b)
+		b.CashPad.Touched:Connect(function(hit)
+			onCashPadTouched(b, hit)
+		end)
+	end
+
+	DataService.ProfileLoaded:Connect(assign)
+	Players.PlayerRemoving:Connect(function(player)
+		local data = DataService.Get(player)
+		if data then
+			data.LastIncomeAt = os.time()
+		end
+		release(player)
+	end)
+
+	RemoteGuard.OnEvent("GoHome", function(player)
+		if not BaseService.SendHome(player) then
+			RemoteGuard.Notify(player, "Can't go home right now.", "error")
+		end
+	end)
+
+	-- Income tick: once per second, for every player with a base.
+	task.spawn(function()
+		while true do
+			task.wait(1)
+			for player, b in baseOf do
+				local data = DataService.Get(player)
+				if data then
+					data.StoredCash += BaseService.IncomePerSecond(player, data)
+					data.LastIncomeAt = os.time()
+					refreshCashLabel(b, data)
+				end
+			end
+		end
+	end)
+end
+
+return BaseService
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000008"><Properties><string name="Name">DataService</string><ProtectedString name="Source"><![CDATA[--!strict
+-- DataService: session-locked player profiles on DataStoreService.
+--
+-- * Load uses UpdateAsync to claim a session lock (JobId + timestamp), so two servers can never
+--   write the same profile at once. If another live server holds the lock (fast server hop),
+--   we retry with backoff and kick on failure rather than risk data loss.
+-- * Saves go through UpdateAsync, which checks that we still own the lock.
+-- * Autosave runs every Config.Data.AutosaveSeconds, on leave, and in BindToClose.
+-- * When DataStores are unavailable (Studio without API access), profiles still work but are
+--   marked non-persistent, so nothing is overwritten.
+
+local DataStoreService = game:GetService("DataStoreService")
+local HttpService = game:GetService("HttpService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+
+local Config = require(ReplicatedStorage.Shared.Config)
+local Signal = require(ReplicatedStorage.Shared.Signal)
+
+local DataService = {}
+
+DataService.ProfileLoaded = Signal.new() -- (player, data, isFirstJoin)
+DataService.ProfileChanged = Signal.new() -- (player, data)
+
+local SCHEMA_VERSION = 1
+
+local DEFAULT_DATA = {
+	Version = SCHEMA_VERSION,
+	Cash = Config.Currency.StartingAmount,
+	StoredCash = 0, -- income waiting at the base's Cash Pad
+	LastIncomeAt = 0, -- unix time of the last income tick (for capped offline income)
+	Stats = {
+		FloorsEscaped = 0,
+		DeepestDepth = 0,
+		EggsFound = 0,
+		Hatches = 0,
+		Steals = 0,
+		TimesStolenFrom = 0,
+		PlaySeconds = 0,
+	},
+	Eggs = {}, -- [uid] = { Type, FoundAt }       (Phase 4)
+	Incubators = {}, -- [slot] = { EggUid, Type, StartedAt, Duration }   (Phase 5)
+	Creatures = {}, -- [uid] = { Id, Mutation, Pad, HatchedAt, Vaulted }   (Phase 6)
+	Index = {}, -- [creatureId] = { Count, Mutations = {} }   (Phase 6)
+	Base = {
+		Level = 1,
+		Theme = "Default",
+		Security = { Lock = 1, Alarm = 0, Cameras = 0, Traps = 0 },
+	},
+	Upgrades = { Carry = 2, IncubatorSpeed = 0 },
+	Cosmetics = {},
+	Achievements = {},
+	Daily = {},
+	ProcessedReceipts = {}, -- [purchaseId] = unixTime (idempotent ProcessReceipt)
+	TutorialDone = false,
+	FirstJoin = 0,
+}
+
+type Profile = {
+	Data: { [string]: any },
+	Persistent: boolean,
+	Released: boolean,
+	JoinedAt: number,
+}
+
+local store: DataStore? = nil
+local profiles: { [Player]: Profile } = {}
+local LOCK_ID = if game.JobId ~= "" then game.JobId else ("studio-" .. HttpService:GenerateGUID(false))
+
+local function deepCopy<T>(t: T): T
+	if typeof(t) ~= "table" then
+		return t
+	end
+	local out = {}
+	for k, v in t :: any do
+		out[k] = deepCopy(v)
+	end
+	return out :: any
+end
+
+-- Fill in keys added to DEFAULT_DATA since the profile was created.
+local function reconcile(data: { [string]: any }, template: { [string]: any })
+	for k, v in template do
+		if data[k] == nil then
+			data[k] = deepCopy(v)
+		elseif typeof(v) == "table" and typeof(data[k]) == "table" and next(v) ~= nil then
+			reconcile(data[k], v)
+		end
+	end
+end
+
+local function keyFor(userId: number): string
+	return "u_" .. tostring(userId)
+end
+
+local function withRetries<T>(label: string, fn: () -> T): (boolean, T?)
+	local delay = 1
+	for attempt = 1, Config.Data.MaxRetries do
+		local ok, result = pcall(fn)
+		if ok then
+			return true, result
+		end
+		warn(("[DataService] %s failed (attempt %d): %s"):format(label, attempt, tostring(result)))
+		task.wait(delay)
+		delay = math.min(delay * 2, 8)
+	end
+	return false, nil
+end
+
+-- Returns: data | nil, status ("ok" | "locked" | "error")
+local function loadRecord(userId: number): ({ [string]: any }?, string)
+	local s = store :: DataStore
+	local status = "ok"
+	local loaded: { [string]: any }? = nil
+	local ok = withRetries("load " .. userId, function()
+		s:UpdateAsync(keyFor(userId), function(record: any)
+			record = record or {}
+			local lock = record.Lock
+			if lock and lock.Id ~= LOCK_ID and os.time() - (lock.Time or 0) < Config.Data.SessionLockSeconds then
+				status = "locked"
+				return nil -- cancel write
+			end
+			status = "ok"
+			record.Data = record.Data or deepCopy(DEFAULT_DATA)
+			record.Lock = { Id = LOCK_ID, Time = os.time() }
+			loaded = record.Data
+			return record
+		end)
+		return true
+	end)
+	if not ok then
+		return nil, "error"
+	end
+	return loaded, status
+end
+
+local function saveProfile(player: Player, release: boolean)
+	local profile = profiles[player]
+	if not profile or not profile.Persistent or not store then
+		return
+	end
+	if profile.Released then
+		return
+	end
+	local data = profile.Data
+	data.Stats.PlaySeconds += os.time() - profile.JoinedAt
+	profile.JoinedAt = os.time()
+	local s = store :: DataStore
+	withRetries("save " .. player.UserId, function()
+		s:UpdateAsync(keyFor(player.UserId), function(record: any)
+			record = record or {}
+			local lock = record.Lock
+			if lock and lock.Id ~= LOCK_ID then
+				warn("[DataService] lost session lock for " .. player.UserId .. "; skipping save")
+				return nil
+			end
+			record.Data = data
+			record.Lock = if release then nil else { Id = LOCK_ID, Time = os.time() }
+			return record
+		end)
+		return true
+	end)
+	if release then
+		profile.Released = true
+	end
+end
+
+local function onPlayerAdded(player: Player)
+	local data: { [string]: any }? = nil
+	local persistent = store ~= nil
+
+	if store then
+		for attempt = 1, 4 do
+			local loaded, status = loadRecord(player.UserId)
+			if status == "ok" then
+				data = loaded
+				break
+			elseif status == "locked" then
+				-- Usually the previous server is still saving after a server hop.
+				task.wait(4 * attempt)
+			else
+				break
+			end
+			if player.Parent ~= Players then
+				return
+			end
+		end
+		if not data then
+			player:Kick("Your save is still in use by another server. Please rejoin in a moment.")
+			return
+		end
+	else
+		data = deepCopy(DEFAULT_DATA)
+	end
+
+	if player.Parent ~= Players then
+		-- Left while loading: release the lock we just took.
+		profiles[player] = { Data = data :: any, Persistent = persistent, Released = false, JoinedAt = os.time() }
+		saveProfile(player, true)
+		profiles[player] = nil
+		return
+	end
+
+	local d = data :: { [string]: any }
+	reconcile(d, DEFAULT_DATA)
+	local isNew = d.FirstJoin == 0
+	if isNew then
+		d.FirstJoin = os.time()
+	end
+	profiles[player] = { Data = d, Persistent = persistent, Released = false, JoinedAt = os.time() }
+	DataService.ProfileLoaded:Fire(player, d, isNew)
+end
+
+local function onPlayerRemoving(player: Player)
+	saveProfile(player, true)
+	profiles[player] = nil
+end
+
+function DataService.Get(player: Player): { [string]: any }?
+	local p = profiles[player]
+	return p and p.Data
+end
+
+-- Yields until the profile is loaded (or the player leaves / timeout).
+function DataService.Wait(player: Player, timeout: number?): { [string]: any }?
+	local deadline = os.clock() + (timeout or 30)
+	while not profiles[player] and player.Parent == Players and os.clock() < deadline do
+		task.wait(0.1)
+	end
+	return DataService.Get(player)
+end
+
+-- Services call this after mutating data so listeners (HUD sync, leaderstats) update.
+function DataService.MarkChanged(player: Player)
+	local data = DataService.Get(player)
+	if data then
+		DataService.ProfileChanged:Fire(player, data)
+	end
+end
+
+function DataService.Init()
+	local ok, result = pcall(function()
+		return DataStoreService:GetDataStore(Config.Data.StoreName)
+	end)
+	if ok then
+		store = result
+	else
+		warn("[DataService] DataStores unavailable; profiles will NOT be saved. " .. tostring(result))
+	end
+	if RunService:IsStudio() and store then
+		-- In Studio, a failed request means "Enable Studio Access to API Services" is off.
+		local probeOk = pcall(function()
+			(store :: DataStore):GetAsync("__probe")
+		end)
+		if not probeOk then
+			warn("[DataService] Studio API access is off; running without saving.")
+			store = nil
+		end
+	end
+
+	task.spawn(function()
+		while true do
+			task.wait(Config.Data.AutosaveSeconds)
+			for player in profiles do
+				task.spawn(saveProfile, player, false)
+			end
+		end
+	end)
+
+	game:BindToClose(function()
+		local pending = 0
+		for player in profiles do
+			pending += 1
+			task.spawn(function()
+				saveProfile(player, true)
+				pending -= 1
+			end)
+		end
+		local deadline = os.clock() + 25
+		while pending > 0 and os.clock() < deadline do
+			task.wait(0.1)
+		end
+	end)
+end
+
+-- Called after every service's Init, so no ProfileLoaded fires before listeners connect.
+function DataService.Start()
+	Players.PlayerAdded:Connect(onPlayerAdded)
+	Players.PlayerRemoving:Connect(onPlayerRemoving)
+	for _, player in Players:GetPlayers() do
+		task.spawn(onPlayerAdded, player)
+	end
+end
+
+return DataService
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000009"><Properties><string name="Name">EconomyService</string><ProtectedString name="Source"><![CDATA[--!strict
+-- EconomyService: the ONLY place Cash changes.
+--   * AddCash / SpendCash. Every other service goes through these and never edits data.Cash directly.
+--   * leaderstats (the player list in the top-right of the Roblox UI).
+--   * Profile snapshots pushed to the owning client whenever data changes.
+--
+-- Cash is earned only through play. No path converts Robux into Cash or into eggs.
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Config = require(ReplicatedStorage.Shared.Config)
+
+local DataService = require(script.Parent.DataService)
+local RemoteGuard = require(script.Parent.RemoteGuard)
+
+local EconomyService = {}
+
+-- Other services add fields to the client snapshot: fn(player, data, snapshot).
+EconomyService.SnapshotExtenders = {} :: { (Player, { [string]: any }, { [string]: any }) -> () }
+
+local pendingSync: { [Player]: boolean } = {}
+
+function EconomyService.Snapshot(player: Player): { [string]: any }?
+	local data = DataService.Get(player)
+	if not data then
+		return nil
+	end
+	local snapshot: { [string]: any } = {
+		Cash = data.Cash,
+		StoredCash = data.StoredCash,
+		Stats = table.clone(data.Stats),
+		BaseLevel = data.Base.Level,
+	}
+	for _, extend in EconomyService.SnapshotExtenders do
+		extend(player, data, snapshot)
+	end
+	return snapshot
+end
+
+local function ensureLeaderstats(player: Player): Folder
+	local existing = player:FindFirstChild("leaderstats")
+	if existing then
+		return existing :: Folder
+	end
+	local folder = Instance.new("Folder")
+	folder.Name = "leaderstats"
+	local cash = Instance.new("NumberValue")
+	cash.Name = Config.Currency.Name
+	cash.Parent = folder
+	local depth = Instance.new("IntValue")
+	depth.Name = "Deepest"
+	depth.Parent = folder
+	folder.Parent = player
+	return folder
+end
+
+local function syncNow(player: Player)
+	pendingSync[player] = nil
+	local data = DataService.Get(player)
+	if not data or player.Parent ~= Players then
+		return
+	end
+	local stats = ensureLeaderstats(player);
+	(stats:FindFirstChild(Config.Currency.Name) :: NumberValue).Value = math.floor(data.Cash);
+	(stats:FindFirstChild("Deepest") :: IntValue).Value = data.Stats.DeepestDepth
+	RemoteGuard.FireClient("ProfileUpdated", player, EconomyService.Snapshot(player))
+end
+
+-- Coalesces many changes in one frame into a single network update.
+local function scheduleSync(player: Player)
+	if pendingSync[player] then
+		return
+	end
+	pendingSync[player] = true
+	task.defer(syncNow, player)
+end
+
+function EconomyService.GetCash(player: Player): number
+	local data = DataService.Get(player)
+	return if data then data.Cash else 0
+end
+
+-- Adds Cash. `reason` is for logs and analytics. Returns the amount actually added.
+function EconomyService.AddCash(player: Player, amount: number, reason: string): number
+	local data = DataService.Get(player)
+	if not data or amount ~= amount or amount <= 0 then
+		return 0
+	end
+	local before = data.Cash
+	data.Cash = math.min(Config.Currency.MaxAmount, data.Cash + math.floor(amount))
+	local added = data.Cash - before
+	if added > 0 then
+		DataService.MarkChanged(player)
+	end
+	return added
+end
+
+-- Spends Cash only if the player can afford it. Returns true on success.
+function EconomyService.SpendCash(player: Player, amount: number, reason: string): boolean
+	local data = DataService.Get(player)
+	amount = math.floor(amount)
+	if not data or amount ~= amount or amount < 0 or data.Cash < amount then
+		return false
+	end
+	data.Cash -= amount
+	DataService.MarkChanged(player)
+	return true
+end
+
+function EconomyService.Init()
+	DataService.ProfileLoaded:Connect(function(player: Player)
+		syncNow(player)
+	end)
+	DataService.ProfileChanged:Connect(function(player: Player)
+		scheduleSync(player)
+	end)
+	Players.PlayerRemoving:Connect(function(player)
+		pendingSync[player] = nil
+	end)
+	RemoteGuard.OnInvoke("GetProfile", function(player)
+		return EconomyService.Snapshot(player)
+	end)
+end
+
+return EconomyService
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX0000000A"><Properties><string name="Name">LobbyService</string><ProtectedString name="Source"><![CDATA[--!strict
+-- LobbyService: builds the central lobby (ground, round plaza, paths to every base, elevator
+-- placeholder, clover emblem, spawn) and sets the lighting mood.
+--
+-- Want to build your own lobby by hand? Put a Model named "Lobby" in Workspace. This service
+-- will then leave the geometry alone and only set lighting.
+-- The real elevator arrives in Phase 2. For now a closed "OUT OF ORDER" cab marks the spot.
+
+local Lighting = game:GetService("Lighting")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Config = require(ReplicatedStorage.Shared.Config)
+
+local LobbyService = {}
+
+local C = Config.Colors
+
+local function part(props: { [string]: any }): Part
+	local p = Instance.new("Part")
+	p.Anchored = true
+	p.TopSurface = Enum.SurfaceType.Smooth
+	p.BottomSurface = Enum.SurfaceType.Smooth
+	local parent = props.Parent
+	props.Parent = nil
+	for k, v in props do
+		(p :: any)[k] = v
+	end
+	p.Parent = parent
+	return p
+end
+
+-- A flat disc (cylinder lying on its side, so its round face is horizontal).
+local function disc(radius: number, thickness: number, cf: CFrame, color: Color3, material: Enum.Material, parent: Instance): Part
+	return part({
+		Shape = Enum.PartType.Cylinder,
+		Size = Vector3.new(thickness, radius * 2, radius * 2),
+		CFrame = cf * CFrame.Angles(0, 0, math.pi / 2),
+		Color = color,
+		Material = material,
+		Parent = parent,
+	})
+end
+
+-- Adds a SurfaceGui text sign to the given face of a part.
+function LobbyService.Sign(target: BasePart, face: Enum.NormalId, text: string, color: Color3, font: Enum.Font?): TextLabel
+	local gui = Instance.new("SurfaceGui")
+	gui.Name = "Sign"
+	gui.Face = face
+	gui.LightInfluence = 0
+	gui.Brightness = 1.5
+	gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+	gui.PixelsPerStud = 40
+	local label = Instance.new("TextLabel")
+	label.Size = UDim2.fromScale(1, 1)
+	label.BackgroundTransparency = 1
+	label.Font = font or Enum.Font.FredokaOne
+	label.TextScaled = true
+	label.TextColor3 = color
+	label.Text = text
+	label.Parent = gui
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = C.Night
+	stroke.Thickness = 3
+	stroke.Parent = label
+	gui.Parent = target
+	return label
+end
+
+local function setupLighting()
+	pcall(function()
+		(Lighting :: any).Technology = Enum.Technology.Future
+	end)
+	Lighting.ClockTime = 17.6 -- golden hour: warm and a little mysterious
+	Lighting.Brightness = 2.2
+	Lighting.Ambient = Color3.fromRGB(70, 60, 80)
+	Lighting.OutdoorAmbient = Color3.fromRGB(120, 110, 130)
+	Lighting.EnvironmentDiffuseScale = 0.6
+	Lighting.EnvironmentSpecularScale = 0.8
+	if not Lighting:FindFirstChildOfClass("Atmosphere") then
+		local atm = Instance.new("Atmosphere")
+		atm.Density = 0.3
+		atm.Haze = 1.2
+		atm.Color = Color3.fromRGB(255, 220, 180)
+		atm.Decay = Color3.fromRGB(110, 90, 140)
+		atm.Glare = 0.3
+		atm.Parent = Lighting
+	end
+	if not Lighting:FindFirstChildOfClass("BloomEffect") then
+		local bloom = Instance.new("BloomEffect")
+		bloom.Intensity = 0.4
+		bloom.Size = 24
+		bloom.Threshold = 1.6
+		bloom.Parent = Lighting
+	end
+	if not Lighting:FindFirstChildOfClass("ColorCorrectionEffect") then
+		local cc = Instance.new("ColorCorrectionEffect")
+		cc.Saturation = 0.12
+		cc.Contrast = 0.06
+		cc.Parent = Lighting
+	end
+end
+
+local function buildElevatorPlaceholder(parent: Instance)
+	local model = Instance.new("Model")
+	model.Name = "ElevatorPlaceholder"
+	local size = Config.Lobby.ElevatorPlinthSize
+	local plinth = part({
+		Name = "Plinth",
+		Size = size,
+		CFrame = CFrame.new(0, size.Y / 2, 0),
+		Color = C.Brass,
+		Material = Enum.Material.Metal,
+		Parent = model,
+	})
+	model.PrimaryPart = plinth
+	-- Cab shell
+	local cab = part({
+		Name = "Cab",
+		Size = Vector3.new(14, 18, 14),
+		CFrame = CFrame.new(0, size.Y + 9, 0),
+		Color = C.Velvet,
+		Material = Enum.Material.Fabric,
+		Parent = model,
+	})
+	-- Brass door frame on all four sides (the lobby elevator is visible from every base)
+	for i = 0, 3 do
+		local face = CFrame.Angles(0, i * math.pi / 2, 0)
+		local frame = part({
+			Name = "DoorFrame",
+			Size = Vector3.new(9, 13, 0.6),
+			CFrame = CFrame.new(0, size.Y + 6.5, 0) * face * CFrame.new(0, 0, -7.2),
+			Color = C.Brass,
+			Material = Enum.Material.Metal,
+			Parent = model,
+		})
+		part({
+			Name = "Doors",
+			Size = Vector3.new(7.6, 11.8, 0.4),
+			CFrame = frame.CFrame * CFrame.new(0, -0.2, -0.2),
+			Color = Color3.fromRGB(60, 40, 30),
+			Material = Enum.Material.Wood,
+			Parent = model,
+		})
+		local dial = part({
+			Name = "Dial",
+			Size = Vector3.new(6, 3, 0.4),
+			CFrame = CFrame.new(0, size.Y + 15.5, 0) * face * CFrame.new(0, 0, -7.2),
+			Color = C.Night,
+			Material = Enum.Material.SmoothPlastic,
+			Parent = model,
+		})
+		LobbyService.Sign(dial, Enum.NormalId.Front, "LUCKY ☘", C.Clover)
+	end
+	local sign = part({
+		Name = "OutOfOrder",
+		Size = Vector3.new(10, 2.2, 0.3),
+		CFrame = cab.CFrame * CFrame.new(0, -3, -7.6),
+		Color = Color3.fromRGB(240, 220, 120),
+		Material = Enum.Material.SmoothPlastic,
+		CanCollide = false,
+		Parent = model,
+	})
+	LobbyService.Sign(sign, Enum.NormalId.Front, "OUT OF ORDER · OPENING SOON", C.Night)
+	model.Parent = parent
+end
+
+local function buildLobby()
+	local lobby = Instance.new("Model")
+	lobby.Name = "Lobby"
+
+	part({
+		Name = "Ground",
+		Size = Vector3.new(700, 2, 700),
+		CFrame = CFrame.new(0, -1, 0),
+		Color = Color3.fromRGB(70, 120, 60),
+		Material = Enum.Material.Grass,
+		Parent = lobby,
+	})
+
+	-- Round marble plaza with a brass ring
+	disc(Config.Lobby.PlazaRadius + 1.5, 0.3, CFrame.new(0, 0.1, 0), C.Brass, Enum.Material.Metal, lobby).Name = "PlazaRing"
+	disc(Config.Lobby.PlazaRadius, 0.4, CFrame.new(0, 0.15, 0), C.Marble, Enum.Material.Marble, lobby).Name = "Plaza"
+
+	-- Clover emblem on the plaza floor, in front of each elevator face
+	for i = 0, 3 do
+		local a = i * math.pi / 2
+		local center = CFrame.new(math.sin(a) * 22, 0.37, math.cos(a) * 22)
+		for leaf = 0, 3 do
+			local la = leaf * math.pi / 2 + math.pi / 4
+			disc(2.2, 0.06, center * CFrame.new(math.cos(la) * 1.9, 0, math.sin(la) * 1.9), C.Clover, Enum.Material.Neon, lobby).Name =
+				"Clover"
+		end
+	end
+
+	-- Paths from the plaza to each base
+	for i = 1, Config.Base.Count do
+		local a = (i - 1) / Config.Base.Count * math.pi * 2
+		local dir = Vector3.new(math.cos(a), 0, math.sin(a))
+		local startR = Config.Lobby.PlazaRadius - 2
+		local endR = Config.Base.RingRadius - Config.Base.Size.Z / 2 + 1
+		local mid = dir * (startR + endR) / 2
+		part({
+			Name = "Path",
+			Size = Vector3.new(10, 0.3, endR - startR),
+			CFrame = CFrame.lookAt(mid + Vector3.new(0, 0.12, 0), mid + dir + Vector3.new(0, 0.12, 0)),
+			Color = Color3.fromRGB(200, 190, 170),
+			Material = Enum.Material.Cobblestone,
+			Parent = lobby,
+		})
+	end
+
+	-- Lamp posts around the plaza
+	for i = 1, 12 do
+		local a = (i - 0.5) / 12 * math.pi * 2
+		local pos = Vector3.new(math.cos(a), 0, math.sin(a)) * (Config.Lobby.PlazaRadius - 3)
+		part({
+			Name = "LampPost",
+			Size = Vector3.new(0.6, 10, 0.6),
+			CFrame = CFrame.new(pos + Vector3.new(0, 5, 0)),
+			Color = C.Night,
+			Material = Enum.Material.Metal,
+			Parent = lobby,
+		})
+		local bulb = part({
+			Name = "Lamp",
+			Shape = Enum.PartType.Ball,
+			Size = Vector3.one * 1.6,
+			CFrame = CFrame.new(pos + Vector3.new(0, 10.6, 0)),
+			Color = Color3.fromRGB(255, 220, 150),
+			Material = Enum.Material.Neon,
+			CanCollide = false,
+			Parent = lobby,
+		})
+		local light = Instance.new("PointLight")
+		light.Range = 18
+		light.Brightness = 1.2
+		light.Color = Color3.fromRGB(255, 210, 150)
+		light.Parent = bulb
+	end
+
+	-- Fallback spawn on the plaza. BaseService moves each player to their own base.
+	local spawn = Instance.new("SpawnLocation")
+	spawn.Name = "LobbySpawn"
+	spawn.Anchored = true
+	spawn.Neutral = true
+	spawn.Size = Vector3.new(8, 0.4, 8)
+	spawn.CFrame = CFrame.new(0, 0.55, 30)
+	spawn.Color = C.Clover
+	spawn.Material = Enum.Material.SmoothPlastic
+	spawn.Transparency = 0.4
+	spawn.Duration = 0 -- no force field
+	spawn.Parent = lobby
+
+	-- Welcome sign
+	local welcome = part({
+		Name = "WelcomeSign",
+		Size = Vector3.new(22, 6, 0.6),
+		CFrame = CFrame.new(0, 26, 0),
+		Color = C.Night,
+		Material = Enum.Material.SmoothPlastic,
+		CanCollide = false,
+		Parent = lobby,
+	})
+	LobbyService.Sign(welcome, Enum.NormalId.Front, "MY LUCKY DAY", C.Brass)
+	LobbyService.Sign(welcome, Enum.NormalId.Back, "MY LUCKY DAY", C.Brass)
+
+	buildElevatorPlaceholder(lobby)
+	lobby.Parent = workspace
+end
+
+function LobbyService.Init()
+	setupLighting()
+	if not workspace:FindFirstChild("Lobby") then
+		buildLobby()
+	end
+	-- Remove Studio's default Baseplate if the place still has it.
+	local baseplate = workspace:FindFirstChild("Baseplate")
+	if baseplate and baseplate:IsA("BasePart") then
+		baseplate:Destroy()
+	end
+end
+
+return LobbyService
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX0000000B"><Properties><string name="Name">PolicyGate</string><ProtectedString name="Source"><![CDATA[--!strict
+-- PolicyGate: caches PolicyService results per player.
+--
+-- MY LUCKY DAY sells no random items for Robux (eggs are only ever earned by playing). This gate is still
+-- wired in so that any future paid-random feature MUST check it, and so that features that depend on
+-- region rules (external links, social links, ads) have one place to ask.
+
+local Players = game:GetService("Players")
+local PolicyService = game:GetService("PolicyService")
+
+local PolicyGate = {}
+
+type PolicyInfo = {
+	ArePaidRandomItemsRestricted: boolean,
+	IsSubjectToChinaPolicies: boolean,
+	IsPaidItemTradingAllowed: boolean,
+	AllowedExternalLinkReferences: { string },
+}
+
+local cache: { [Player]: PolicyInfo } = {}
+
+-- Most restrictive defaults: used until a lookup succeeds or if it fails.
+local RESTRICTIVE: PolicyInfo = {
+	ArePaidRandomItemsRestricted = true,
+	IsSubjectToChinaPolicies = true,
+	IsPaidItemTradingAllowed = false,
+	AllowedExternalLinkReferences = {},
+}
+
+local function fetch(player: Player)
+	for _ = 1, 3 do
+		local ok, info = pcall(PolicyService.GetPolicyInfoForPlayerAsync, PolicyService, player)
+		if ok and info then
+			cache[player] = info :: any
+			return
+		end
+		task.wait(2)
+	end
+end
+
+function PolicyGate.Get(player: Player): PolicyInfo
+	return cache[player] or RESTRICTIVE
+end
+
+-- Call before showing or processing ANY Robux path that could lead to a random item.
+function PolicyGate.CanBuyPaidRandomItems(player: Player): boolean
+	return not PolicyGate.Get(player).ArePaidRandomItemsRestricted
+end
+
+function PolicyGate.Init()
+	Players.PlayerAdded:Connect(fetch)
+	Players.PlayerRemoving:Connect(function(p)
+		cache[p] = nil
+	end)
+	for _, p in Players:GetPlayers() do
+		task.spawn(fetch, p)
+	end
+end
+
+return PolicyGate
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX0000000C"><Properties><string name="Name">RemoteGuard</string><ProtectedString name="Source"><![CDATA[--!strict
+-- RemoteGuard: the only place server code connects to remotes.
+--
+-- Every client→server call is:
+--   1. rate-limited per player per remote (token bucket),
+--   2. checked against the schema in Shared/Remotes (types, ranges, NaN/inf, lengths, extra args),
+--   3. only then passed to the handler, wrapped in pcall so one bad call can't break the service.
+-- Repeated violations are logged, and a player above the threshold is kicked.
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Remotes = require(ReplicatedStorage.Shared.Remotes)
+
+local RemoteGuard = {}
+
+local MAX_STRING_DEFAULT = 200
+local VIOLATION_KICK_THRESHOLD = 40
+local VIOLATION_WINDOW = 60
+
+type Bucket = { tokens: number, last: number }
+
+local buckets: { [Player]: { [string]: Bucket } } = {}
+local violations: { [Player]: { count: number, windowStart: number } } = {}
+
+local function isFiniteNumber(v: any): boolean
+	return typeof(v) == "number" and v == v and v ~= math.huge and v ~= -math.huge
+end
+
+local function validateArg(spec: Remotes.ArgSpec, v: any): (boolean, string?)
+	if v == nil then
+		return spec.Optional == true, "missing arg"
+	end
+	local t = spec.Type
+	if t == "number" or t == "int" then
+		if not isFiniteNumber(v) then
+			return false, "not a finite number"
+		end
+		if t == "int" and math.floor(v) ~= v then
+			return false, "not an integer"
+		end
+		if spec.Min and v < spec.Min then
+			return false, "below min"
+		end
+		if spec.Max and v > spec.Max then
+			return false, "above max"
+		end
+		return true
+	elseif t == "string" then
+		if typeof(v) ~= "string" then
+			return false, "not a string"
+		end
+		local len = utf8.len(v)
+		if not len then
+			return false, "invalid utf8"
+		end
+		if len > (spec.Max or MAX_STRING_DEFAULT) or len < (spec.Min or 0) then
+			return false, "bad length"
+		end
+		if spec.OneOf and not table.find(spec.OneOf, v) then
+			return false, "not an allowed value"
+		end
+		return true
+	elseif t == "boolean" then
+		return typeof(v) == "boolean", "not a boolean"
+	end
+	return false, "unknown spec type"
+end
+
+local function validateArgs(def: Remotes.Definition, ...: any): (boolean, string?)
+	local specs = def.Args or {}
+	local n = select("#", ...)
+	if n > #specs then
+		return false, "too many args"
+	end
+	for i, spec in specs do
+		local ok, why = validateArg(spec, (select(i, ...)))
+		if not ok then
+			return false, ("arg %d: %s"):format(i, why or "?")
+		end
+	end
+	return true
+end
+
+local function takeToken(player: Player, name: string, def: Remotes.Definition): boolean
+	local rate = def.Rate or { Capacity = 10, PerSecond = 5 }
+	local playerBuckets = buckets[player]
+	if not playerBuckets then
+		playerBuckets = {}
+		buckets[player] = playerBuckets
+	end
+	local now = os.clock()
+	local bucket = playerBuckets[name]
+	if not bucket then
+		bucket = { tokens = rate.Capacity, last = now }
+		playerBuckets[name] = bucket
+	end
+	bucket.tokens = math.min(rate.Capacity, bucket.tokens + (now - bucket.last) * rate.PerSecond)
+	bucket.last = now
+	if bucket.tokens < 1 then
+		return false
+	end
+	bucket.tokens -= 1
+	return true
+end
+
+local function flag(player: Player, name: string, reason: string)
+	local now = os.clock()
+	local v = violations[player]
+	if not v or now - v.windowStart > VIOLATION_WINDOW then
+		v = { count = 0, windowStart = now }
+		violations[player] = v
+	end
+	v.count += 1
+	warn(("[RemoteGuard] %s (%d) %s: %s"):format(player.Name, player.UserId, name, reason))
+	if v.count >= VIOLATION_KICK_THRESHOLD then
+		player:Kick("Connection problem detected. Please rejoin.")
+	end
+end
+
+local function getDef(name: string, direction: string): Remotes.Definition
+	local def = Remotes.Definitions[name]
+	assert(def, "Unknown remote " .. name)
+	assert(def.Direction == direction, name .. " is not " .. direction)
+	return def
+end
+
+-- Connects a validated handler to a client→server RemoteEvent.
+function RemoteGuard.OnEvent(name: string, handler: (Player, ...any) -> ())
+	local def = getDef(name, "ClientToServer")
+	local remote = Remotes.Get(name) :: RemoteEvent
+	remote.OnServerEvent:Connect(function(player: Player, ...)
+		if not takeToken(player, name, def) then
+			flag(player, name, "rate limited")
+			return
+		end
+		local ok, why = validateArgs(def, ...)
+		if not ok then
+			flag(player, name, why or "invalid")
+			return
+		end
+		local success, err = pcall(handler, player, ...)
+		if not success then
+			warn(("[RemoteGuard] handler %s errored: %s"):format(name, tostring(err)))
+		end
+	end)
+end
+
+-- Binds a validated handler to a client→server RemoteFunction. Invalid calls return nil.
+function RemoteGuard.OnInvoke(name: string, handler: (Player, ...any) -> ...any)
+	local def = getDef(name, "ClientToServer")
+	local remote = Remotes.Get(name) :: RemoteFunction
+	remote.OnServerInvoke = function(player: Player, ...)
+		if not takeToken(player, name, def) then
+			flag(player, name, "rate limited")
+			return nil
+		end
+		local ok, why = validateArgs(def, ...)
+		if not ok then
+			flag(player, name, why or "invalid")
+			return nil
+		end
+		local result = table.pack(pcall(handler, player, ...))
+		if not result[1] then
+			warn(("[RemoteGuard] invoke %s errored: %s"):format(name, tostring(result[2])))
+			return nil
+		end
+		return table.unpack(result, 2, result.n)
+	end
+end
+
+function RemoteGuard.FireClient(name: string, player: Player, ...: any)
+	getDef(name, "ServerToClient")
+	if player.Parent == Players then
+		(Remotes.Get(name) :: RemoteEvent):FireClient(player, ...)
+	end
+end
+
+function RemoteGuard.FireAll(name: string, ...: any)
+	getDef(name, "ServerToClient");
+	(Remotes.Get(name) :: RemoteEvent):FireAllClients(...)
+end
+
+-- Notify is a toast message shown by the HUD.
+function RemoteGuard.Notify(player: Player, text: string, kind: string?)
+	RemoteGuard.FireClient("Notify", player, text, kind or "info")
+end
+
+function RemoteGuard.Init()
+	-- Create every remote up front so clients never wait on lazily-made ones.
+	for name in Remotes.Definitions do
+		Remotes.Get(name)
+	end
+	Players.PlayerRemoving:Connect(function(player)
+		buckets[player] = nil
+		violations[player] = nil
+	end)
+end
+
+return RemoteGuard
+]]></ProtectedString></Properties></Item></Item></Item></Item><Item class="StarterPlayer" referent="RBX00000018"><Properties><string name="Name">StarterPlayer</string></Properties><Item class="StarterPlayerScripts" referent="RBX00000017"><Properties><string name="Name">StarterPlayerScripts</string></Properties><Item class="Folder" referent="RBX00000016"><Properties><string name="Name">Client</string></Properties><Item class="Folder" referent="RBX00000012"><Properties><string name="Name">Controllers</string></Properties><Item class="ModuleScript" referent="RBX00000010"><Properties><string name="Name">BaseController</string><ProtectedString name="Source"><![CDATA[--!strict
+-- BaseController: the client side of personal bases.
+--   * HOME button (asks the server to teleport you home).
+--   * A "YOUR BASE" marker that floats over your base and can be seen across the map.
+--   * On first join: a guide beam from your character to your Cash Pad.
+--   * "+$123" pop when you collect at the Cash Pad.
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
+
+local Config = require(ReplicatedStorage.Shared.Config)
+local Format = require(ReplicatedStorage.Shared.Format)
+local Remotes = require(ReplicatedStorage.Shared.Remotes)
+local Theme = require(script.Parent.Parent.UI.Theme)
+local HudController = require(script.Parent.HudController)
+
+local BaseController = {}
+
+local C = Theme.Colors
+local localPlayer = Players.LocalPlayer
+local myBase: Model? = nil
+local guideBeam: Beam? = nil
+
+local function addMarker(base: Model)
+	local sign = base:FindFirstChild("SignBoard") :: BasePart?
+	if not sign then
+		return
+	end
+	local old = sign:FindFirstChild("YourBaseMarker")
+	if old then
+		old:Destroy()
+	end
+	local bb = Instance.new("BillboardGui")
+	bb.Name = "YourBaseMarker"
+	bb.Size = UDim2.fromOffset(160, 60)
+	bb.StudsOffset = Vector3.new(0, 7, 0)
+	bb.AlwaysOnTop = true
+	bb.LightInfluence = 0
+	local label = Theme.label({
+		Font = Theme.FontBold,
+		TextColor3 = C.Clover,
+		Size = UDim2.fromScale(1, 0.6),
+		Text = "YOUR BASE",
+		Parent = bb,
+	})
+	Theme.make("UIStroke", { Color = C.Night, Thickness = 3, Parent = label })
+	local arrow = Theme.label({
+		Font = Theme.FontBold,
+		TextColor3 = C.Clover,
+		Position = UDim2.fromScale(0, 0.55),
+		Size = UDim2.fromScale(1, 0.45),
+		Text = "▼",
+		Parent = bb,
+	})
+	Theme.make("UIStroke", { Color = C.Night, Thickness = 3, Parent = arrow })
+	-- Gentle bob
+	TweenService:Create(
+		bb,
+		TweenInfo.new(0.8, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true),
+		{ StudsOffset = Vector3.new(0, 8.5, 0) }
+	):Play()
+	bb.Parent = sign -- the marker is created locally, so only you see it
+end
+
+-- A beam from your character to your Cash Pad, shown until you step on the pad once.
+local function showGuide(base: Model)
+	local pad = base:FindFirstChild("CashPad") :: BasePart?
+	local char = localPlayer.Character or localPlayer.CharacterAdded:Wait()
+	local root = char:WaitForChild("HumanoidRootPart", 10) :: BasePart?
+	if not pad or not root then
+		return
+	end
+	local a0 = Instance.new("Attachment")
+	a0.Parent = root
+	local a1 = Instance.new("Attachment")
+	a1.Position = Vector3.new(0, 1, 0)
+	a1.Parent = pad
+	local beam = Instance.new("Beam")
+	beam.Attachment0 = a0
+	beam.Attachment1 = a1
+	beam.Color = ColorSequence.new(C.Clover)
+	beam.Width0 = 0.6
+	beam.Width1 = 0.6
+	beam.FaceCamera = true
+	beam.LightEmission = 1
+	beam.TextureSpeed = 2
+	beam.Parent = root
+	guideBeam = beam
+	HudController.Toast("Step on the green Cash Pad to collect your Cash!", "good")
+end
+
+local function onCashCollected(amount: number, _position: Vector3)
+	HudController.Toast(("Collected %s%s"):format(Config.Currency.Symbol, Format.Commas(amount)), "good")
+	Theme.play("Click", 0.5)
+	if guideBeam then
+		guideBeam:Destroy()
+		guideBeam = nil
+	end
+end
+
+function BaseController.Init()
+	local goHome = Remotes.Get("GoHome") :: RemoteEvent
+	HudController.AddButton("HOME", C.Clover, 1, function()
+		goHome:FireServer()
+	end);
+
+	(Remotes.Get("BaseAssigned") :: RemoteEvent).OnClientEvent:Connect(function(base: Model?, isFirstJoin: boolean)
+		if not base then
+			return
+		end
+		myBase = base
+		addMarker(base)
+		if isFirstJoin then
+			task.spawn(showGuide, base)
+		end
+	end);
+	(Remotes.Get("CashCollected") :: RemoteEvent).OnClientEvent:Connect(onCashCollected)
+end
+
+function BaseController.GetBase(): Model?
+	return myBase
+end
+
+return BaseController
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000011"><Properties><string name="Name">HudController</string><ProtectedString name="Source"><![CDATA[--!strict
+-- HudController: Cash counter, the floor/depth dial (shown during runs from Phase 3),
+-- toast notifications, and the bottom action bar that other controllers add buttons to.
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
+
+local Config = require(ReplicatedStorage.Shared.Config)
+local Format = require(ReplicatedStorage.Shared.Format)
+local Remotes = require(ReplicatedStorage.Shared.Remotes)
+local Signal = require(ReplicatedStorage.Shared.Signal)
+local Theme = require(script.Parent.Parent.UI.Theme)
+
+local HudController = {}
+
+-- Latest server snapshot, readable by other controllers.
+HudController.Snapshot = nil :: { [string]: any }?
+HudController.Changed = Signal.new() -- (snapshot)
+
+local C = Theme.Colors
+local gui: ScreenGui
+local cashLabel: TextLabel
+local cashPill: Frame
+local depthDial: Frame
+local depthLabel: TextLabel
+local toastHolder: Frame
+local buttonBar: Frame
+local shownCash: number? = nil
+local cashTween: Tween? = nil
+
+local function cashText(n: number): string
+	return Config.Currency.Symbol .. (if n < 1e6 then Format.Commas(n) else Format.Short(n))
+end
+
+local function build()
+	gui = Theme.screenGui("HUD", 1)
+
+	-- Cash pill (top-right, under the Roblox menu buttons)
+	cashPill = Theme.make("Frame", {
+		Name = "CashPill",
+		AnchorPoint = Vector2.new(1, 0),
+		BackgroundColor3 = Color3.new(1, 1, 1),
+		Position = UDim2.new(0.99, 0, 0.02, 0),
+		Size = UDim2.fromScale(0.18, 0.07),
+		Parent = gui,
+	}, {
+		Theme.corner(1),
+		Theme.stroke(C.Clover, 2.5),
+		Theme.gradient(C.PanelLight, C.Night, 90),
+		Theme.make("UISizeConstraint", { MinSize = Vector2.new(140, 40), MaxSize = Vector2.new(300, 64) }),
+	})
+	cashLabel = Theme.label({
+		Font = Theme.FontBold,
+		TextColor3 = C.Good,
+		Position = UDim2.fromScale(0.06, 0.1),
+		Size = UDim2.fromScale(0.88, 0.8),
+		Text = cashText(0),
+		Parent = cashPill,
+	})
+
+	-- Depth dial (top-center). Hidden in the lobby; runs show it from Phase 3.
+	depthDial = Theme.panel({
+		Name = "DepthDial",
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.fromScale(0.5, 0.02),
+		Size = UDim2.fromScale(0.2, 0.07),
+		Visible = false,
+		Parent = gui,
+	})
+	Theme.make("UISizeConstraint", { MinSize = Vector2.new(160, 40), MaxSize = Vector2.new(320, 64), Parent = depthDial })
+	depthLabel = Theme.label({
+		Font = Theme.FontBold,
+		TextColor3 = C.Brass,
+		Position = UDim2.fromScale(0.05, 0.1),
+		Size = UDim2.fromScale(0.9, 0.8),
+		Text = "FLOOR 1",
+		Parent = depthDial,
+	})
+
+	-- Bottom-center action bar
+	buttonBar = Theme.make("Frame", {
+		Name = "ActionBar",
+		AnchorPoint = Vector2.new(0.5, 1),
+		BackgroundTransparency = 1,
+		Position = UDim2.fromScale(0.5, 0.97),
+		Size = UDim2.fromScale(0.5, 0.09),
+		Parent = gui,
+	}, {
+		Theme.make("UIListLayout", {
+			FillDirection = Enum.FillDirection.Horizontal,
+			HorizontalAlignment = Enum.HorizontalAlignment.Center,
+			VerticalAlignment = Enum.VerticalAlignment.Center,
+			Padding = UDim.new(0.02, 0),
+			SortOrder = Enum.SortOrder.LayoutOrder,
+		}),
+		Theme.make("UISizeConstraint", { MinSize = Vector2.new(260, 50), MaxSize = Vector2.new(700, 80) }),
+	})
+
+	-- Toasts (top-center, below the depth dial)
+	toastHolder = Theme.make("Frame", {
+		Name = "Toasts",
+		AnchorPoint = Vector2.new(0.5, 0),
+		BackgroundTransparency = 1,
+		Position = UDim2.fromScale(0.5, 0.11),
+		Size = UDim2.fromScale(0.5, 0.3),
+		Parent = gui,
+	}, {
+		Theme.make("UIListLayout", {
+			HorizontalAlignment = Enum.HorizontalAlignment.Center,
+			Padding = UDim.new(0.02, 0),
+			SortOrder = Enum.SortOrder.LayoutOrder,
+		}),
+	})
+end
+
+-- Animates the Cash number from what's shown to the new value, with a little pulse.
+local function setCash(target: number)
+	if shownCash == nil then
+		shownCash = target
+		cashLabel.Text = cashText(target)
+		return
+	end
+	if target == shownCash then
+		return
+	end
+	local from = shownCash :: number
+	shownCash = target
+	if cashTween then
+		cashTween:Cancel()
+	end
+	local value = Instance.new("NumberValue")
+	value.Value = from
+	value.Changed:Connect(function(v)
+		cashLabel.Text = cashText(v)
+	end)
+	cashTween = TweenService:Create(value, TweenInfo.new(0.5, Enum.EasingStyle.Quad), { Value = target })
+	local tween = cashTween :: Tween
+	tween.Completed:Connect(function()
+		cashLabel.Text = cashText(target)
+		value:Destroy()
+	end)
+	tween:Play()
+	if target > from then
+		local scale = cashPill:FindFirstChildOfClass("UIScale") or Theme.make("UIScale", { Parent = cashPill })
+		scale.Scale = 1.12
+		TweenService:Create(scale, TweenInfo.new(0.3, Enum.EasingStyle.Back), { Scale = 1 }):Play()
+	end
+end
+
+local function apply(snapshot: { [string]: any }?)
+	if not snapshot then
+		return
+	end
+	HudController.Snapshot = snapshot
+	setCash(snapshot.Cash or 0)
+	HudController.Changed:Fire(snapshot)
+end
+
+local TOAST_COLORS = {
+	info = C.White,
+	good = C.Good,
+	error = C.Bad,
+	warning = C.Danger,
+	rare = C.Brass,
+}
+
+function HudController.Toast(text: string, kind: string?)
+	local accent = TOAST_COLORS[kind or "info"] or C.White
+	local toast = Theme.make("Frame", {
+		BackgroundColor3 = C.Panel,
+		BackgroundTransparency = 0.08,
+		Size = UDim2.fromScale(1, 0.22),
+		Parent = toastHolder,
+	}, { Theme.corner(0.3), Theme.stroke(accent, 2) })
+	local label = Theme.label({
+		Font = Theme.FontBold,
+		TextColor3 = accent,
+		Position = UDim2.fromScale(0.03, 0.1),
+		Size = UDim2.fromScale(0.94, 0.8),
+		Text = text,
+		Parent = toast,
+	})
+	Theme.textMax(28).Parent = label
+	local scale = Theme.make("UIScale", { Scale = 0.6, Parent = toast })
+	TweenService:Create(scale, TweenInfo.new(0.25, Enum.EasingStyle.Back), { Scale = 1 }):Play()
+	task.delay(3.5, function()
+		TweenService:Create(label, TweenInfo.new(0.4), { TextTransparency = 1 }):Play()
+		local fade = TweenService:Create(toast, TweenInfo.new(0.4), { BackgroundTransparency = 1 })
+		fade.Completed:Connect(function()
+			toast:Destroy()
+		end)
+		fade:Play()
+	end)
+end
+
+-- Shows or hides the depth dial. Text example: "FLOOR 7 · THE MOLTEN WORKS"
+function HudController.SetDepth(text: string?)
+	depthDial.Visible = text ~= nil
+	if text then
+		depthLabel.Text = text
+	end
+end
+
+-- Adds a big, tap-friendly button to the bottom action bar.
+function HudController.AddButton(text: string, accent: Color3, order: number, onClick: () -> ()): TextButton
+	local btn = Theme.button({
+		Name = text,
+		Text = text,
+		Accent = accent,
+		LayoutOrder = order,
+		Size = UDim2.fromScale(0.3, 1),
+		Parent = buttonBar,
+	}, function()
+		Theme.play("Click")
+		onClick()
+	end)
+	Theme.textMax(30).Parent = btn
+	return btn
+end
+
+function HudController.GetGui(): ScreenGui
+	return gui
+end
+
+function HudController.Init()
+	build();
+	(Remotes.Get("ProfileUpdated") :: RemoteEvent).OnClientEvent:Connect(apply);
+	(Remotes.Get("Notify") :: RemoteEvent).OnClientEvent:Connect(HudController.Toast)
+
+	-- The server pushes on load too; this covers connecting late.
+	task.spawn(function()
+		local getProfile = Remotes.Get("GetProfile") :: RemoteFunction
+		for _ = 1, 15 do
+			local ok, snapshot = pcall(getProfile.InvokeServer, getProfile)
+			if ok and snapshot then
+				apply(snapshot)
+				return
+			end
+			task.wait(2)
+		end
+	end)
+end
+
+return HudController
+]]></ProtectedString></Properties></Item></Item><Item class="LocalScript" referent="RBX00000013"><Properties><string name="Name">Main</string><ProtectedString name="Source"><![CDATA[--!strict
+-- Client bootstrap: initializes controllers in order. HudController goes first because the
+-- others add buttons to its action bar and read its profile snapshot.
+
+local Controllers = script.Parent:WaitForChild("Controllers")
+
+local ORDER = {
+	"HudController",
+	"BaseController",
+	-- Phase 2+: "ElevatorController", "FloorController", "CarryController", …
+}
+
+for _, name in ORDER do
+	local module = Controllers:WaitForChild(name)
+	local ok, err = pcall(function()
+		(require(module) :: any).Init()
+	end)
+	if not ok then
+		warn(("[Client] %s.Init failed: %s"):format(name, tostring(err)))
+	end
+end
+]]></ProtectedString></Properties></Item><Item class="Folder" referent="RBX00000015"><Properties><string name="Name">UI</string></Properties><Item class="ModuleScript" referent="RBX00000014"><Properties><string name="Name">Theme</string><ProtectedString name="Source"><![CDATA[--!strict
+-- Theme: shared UI builders. Everything is Scale-based so layouts work on phones, tablets,
+-- PC and console. Buttons get hover/press feedback and a minimum tap size.
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
+
+local Config = require(ReplicatedStorage.Shared.Config)
+
+local Theme = {}
+
+Theme.Colors = Config.Colors
+Theme.FontBold = Enum.Font.FredokaOne
+Theme.FontMedium = Enum.Font.GothamBold
+Theme.MinTap = 48 -- px
+
+-- Creates an instance with properties and children in one call.
+function Theme.make(className: string, props: { [string]: any }?, children: { Instance }?): any
+	local inst = Instance.new(className)
+	local parent = nil
+	for k, v in props or {} do
+		if k == "Parent" then
+			parent = v
+		else
+			(inst :: any)[k] = v
+		end
+	end
+	for _, child in children or {} do
+		child.Parent = inst
+	end
+	if parent then
+		inst.Parent = parent
+	end
+	return inst
+end
+
+function Theme.corner(scale: number?): UICorner
+	return Theme.make("UICorner", { CornerRadius = UDim.new(scale or 0.2, 0) })
+end
+
+function Theme.stroke(color: Color3?, thickness: number?): UIStroke
+	return Theme.make("UIStroke", {
+		Color = color or Theme.Colors.Clover,
+		Thickness = thickness or 2,
+		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+	})
+end
+
+function Theme.gradient(a: Color3, b: Color3, rotation: number?): UIGradient
+	return Theme.make("UIGradient", { Color = ColorSequence.new(a, b), Rotation = rotation or 90 })
+end
+
+function Theme.textMax(px: number): UITextSizeConstraint
+	return Theme.make("UITextSizeConstraint", { MaxTextSize = px, MinTextSize = 8 })
+end
+
+function Theme.screenGui(name: string, displayOrder: number?): ScreenGui
+	local gui = Theme.make("ScreenGui", {
+		Name = name,
+		ResetOnSpawn = false,
+		IgnoreGuiInset = false,
+		ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets,
+		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+		DisplayOrder = displayOrder or 0,
+	})
+	gui.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
+	return gui
+end
+
+function Theme.panel(props: { [string]: any }): Frame
+	local frame = Theme.make("Frame", props, {
+		Theme.corner(0.08),
+		Theme.stroke(Theme.Colors.Clover, 2),
+		Theme.gradient(Theme.Colors.PanelLight, Theme.Colors.Night, 90),
+	})
+	frame.BackgroundColor3 = Color3.new(1, 1, 1)
+	return frame
+end
+
+function Theme.label(props: { [string]: any }): TextLabel
+	local base = {
+		BackgroundTransparency = 1,
+		Font = Theme.FontMedium,
+		TextColor3 = Theme.Colors.White,
+		TextScaled = true,
+	}
+	for k, v in props do
+		base[k] = v
+	end
+	return Theme.make("TextLabel", base)
+end
+
+-- A neon button with hover and press tweens. `onClick` fires on mouse, touch and gamepad.
+function Theme.button(props: { [string]: any }, onClick: () -> ()): TextButton
+	local accent: Color3 = props.Accent or Theme.Colors.Clover
+	props.Accent = nil
+	local base = {
+		AutoButtonColor = false,
+		BackgroundColor3 = accent,
+		Font = Theme.FontBold,
+		TextColor3 = Theme.Colors.White,
+		TextScaled = true,
+	}
+	for k, v in props do
+		base[k] = v
+	end
+	local btn: TextButton = Theme.make("TextButton", base, {
+		Theme.corner(0.3),
+		Theme.stroke(Theme.Colors.Brass, 1.5),
+		Theme.make("UIPadding", {
+			PaddingLeft = UDim.new(0.08, 0),
+			PaddingRight = UDim.new(0.08, 0),
+			PaddingTop = UDim.new(0.15, 0),
+			PaddingBottom = UDim.new(0.15, 0),
+		}),
+		Theme.make("UISizeConstraint", { MinSize = Vector2.new(Theme.MinTap, Theme.MinTap) }),
+	})
+	local scale = Theme.make("UIScale", { Parent = btn })
+	local quick = TweenInfo.new(0.12, Enum.EasingStyle.Quad)
+	btn.MouseEnter:Connect(function()
+		TweenService:Create(scale, quick, { Scale = 1.05 }):Play()
+	end)
+	btn.MouseLeave:Connect(function()
+		TweenService:Create(scale, quick, { Scale = 1 }):Play()
+	end)
+	btn.MouseButton1Down:Connect(function()
+		TweenService:Create(scale, quick, { Scale = 0.94 }):Play()
+	end)
+	btn.MouseButton1Up:Connect(function()
+		TweenService:Create(scale, quick, { Scale = 1 }):Play()
+	end)
+	btn.Activated:Connect(onClick)
+	return btn
+end
+
+-- A centered modal panel with a title and close button. Returns (gui, panel, content).
+-- `content` is the area below the title for the caller to fill.
+function Theme.modal(name: string, title: string, aspect: number?): (ScreenGui, Frame, Frame)
+	local gui = Theme.screenGui(name, 5)
+	gui.Enabled = false
+	local panel = Theme.panel({
+		Name = "Panel",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromScale(0.62, 0.78),
+		Parent = gui,
+	})
+	Theme.make("UIAspectRatioConstraint", { AspectRatio = aspect or 1.25, Parent = panel })
+	Theme.make("UISizeConstraint", { MaxSize = Vector2.new(900, 720), Parent = panel })
+	local titleLabel = Theme.label({
+		Name = "Title",
+		Font = Theme.FontBold,
+		TextColor3 = Theme.Colors.Brass,
+		Position = UDim2.fromScale(0.05, 0.02),
+		Size = UDim2.fromScale(0.75, 0.1),
+		TextXAlignment = Enum.TextXAlignment.Left,
+		Text = title,
+		Parent = panel,
+	})
+	Theme.textMax(40).Parent = titleLabel
+	local close = Theme.button({
+		Name = "Close",
+		Text = "✕",
+		Accent = Theme.Colors.Bad,
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.fromScale(0.97, 0.025),
+		Size = UDim2.fromScale(0.09, 0.09),
+		Parent = panel,
+	}, function()
+		gui.Enabled = false
+	end)
+	Theme.make("UIAspectRatioConstraint", { AspectRatio = 1, Parent = close })
+	local content = Theme.make("Frame", {
+		Name = "Content",
+		BackgroundTransparency = 1,
+		Position = UDim2.fromScale(0.04, 0.14),
+		Size = UDim2.fromScale(0.92, 0.83),
+		Parent = panel,
+	})
+	return gui, panel, content
+end
+
+-- Plays a short UI sound. Swap the asset IDs for your own uploaded sounds.
+local soundCache: { [string]: Sound } = {}
+Theme.Sounds = {
+	Click = "rbxassetid://0",
+	Stop = "rbxassetid://0",
+	Perfect = "rbxassetid://0",
+	LevelUp = "rbxassetid://0",
+}
+function Theme.play(name: string, volume: number?)
+	local id = Theme.Sounds[name]
+	if not id or id == "rbxassetid://0" then
+		return
+	end
+	local s = soundCache[name]
+	if not s then
+		s = Instance.new("Sound")
+		s.SoundId = id
+		s.Parent = game:GetService("SoundService")
+		soundCache[name] = s
+	end
+	s.Volume = volume or 0.6
+	game:GetService("SoundService"):PlayLocalSound(s)
+end
+
+return Theme
+]]></ProtectedString></Properties></Item></Item></Item></Item></Item></roblox>
