@@ -22,8 +22,24 @@
 | 1.10 | iPhone SE emulator | Cash and HOME fully visible and tappable |
 | 1.11 | Exploit: with the command bar set to **Client** (during Play), run `game.ReplicatedStorage.Remotes.GoHome:FireServer("x", 1, 2)` 50 times | The server ignores it and warns `too many args` / `rate limited` |
 
+## Phase 2 checklist
+| # | Test | Expected |
+|---|---|---|
+| 2.1 | Look at the plaza | A brass-and-velvet elevator on a plinth, doors open, dial "▼ FLOOR ?", flickering red EXIT sign |
+| 2.2 | Walk inside | Dial says "DEPARTS IN 20" and counts down; inside panel "1 / 8 RIDERS"; HUD panel "DEPARTS IN … · 1/8 RIDERS" |
+| 2.3 | Walk out before 0 | Countdown stops, dial goes back to "▼ FLOOR ?" |
+| 2.4 | Stay until 0 | Doors slide shut, screen dims, floor counter spins, camera shakes, lights flicker for ~6 s |
+| 2.5 | Arrival | Same spot in a new cab; doors open; card "FLOOR 1 / THE WAITING ROOM" with the hint; top dial counts down from 1:00 |
+| 2.6 | Cross the stepping stones, walk into the EXIT LIFT | "ESCAPED! +$75 · FIRST OUT!" (50 × 1.5), short ride effect, then you're standing outside the lobby elevator |
+| 2.7 | Ride again, jump into the pit | "YOU DIDN'T ESCAPE · You fell!" and you're back at your base |
+| 2.8 | Ride again, press HOME on the floor | "You gave up and went home." and you're at your base |
+| 2.9 | Ride again, wait for 0:00 | "The floor collapsed!" and you're at your base |
+| 2.10 | Local Server, 3 players: all board | The countdown drops to 5 s only with 4+ players (with 3 it stays 20 s); all 3 arrive together; the first one out gets +$75, the others +$50 |
+| 2.11 | 3 players: one boards, then a second boards right after the doors close | The second player is NOT taken (the doors block them), and the next ride works |
+| 2.12 | Close a client mid-floor | No errors; the others can still escape; the floor is removed after everyone is done |
+| 2.13 | Leaderboard (Tab key) | "Deepest" shows 1 after an escape |
+
 ## Later phases (summary)
-- **Elevator:** 8 players board, the 9th is refused; leaving mid-countdown frees the spot; a disconnect mid-ride is cleaned up.
 - **Eggs:** two players grab the same egg in the same frame and only one gets it. Teleporting to an egg (client-side move) is rejected.
 - **Hatch:** 10,000 simulated rolls in the command bar land within ±1% of the configured odds.
 - **Steal:** the thief disconnects mid-carry and the creature returns. The victim leaves mid-steal and the creature returns. The same victim within the cooldown is refused.

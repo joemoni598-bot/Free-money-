@@ -10,7 +10,7 @@ We don't start a phase until the one before it passes its tests in [TESTING.md](
 - 🧪 Policy cache (`PolicyGate`)
 - 🧪 Place-file builder (`tools/build_place.py`), so you don't need Rojo to start
 
-## Phase 1: Lobby, spawning, personal bases ← **current**
+## Phase 1: Lobby, spawning, personal bases (written, not yet tested in Studio)
 - 🧪 Lobby: plaza, lighting, central elevator plinth (placeholder), signs
 - 🧪 8 bases in a ring, assigned on join and freed on leave
 - 🧪 Base sign with the owner's name, display pads, incubator spots, Egg Shelf, Cash Pad, door frame
@@ -19,15 +19,21 @@ We don't start a phase until the one before it passes its tests in [TESTING.md](
 - 🧪 Cash Pad collects stored income (gets real income in Phase 7)
 - 🧪 Welcome toast, plus an arrow pointing to your base on first join
 
-## Phase 2: Shared elevator
-- ⬜ Elevator model (Art Deco cab, doors, dial)
-- ⬜ Boarding zone, max 8, countdown 20 s → 5 s
-- ⬜ Doors tween shut, ride FX, floor dial
-- ⬜ Party formed when the doors close; disconnects handled
+## Phase 2: Shared elevator ← **current** (written, not yet tested in Studio)
+- 🧪 Reusable cab: brass-and-velvet Art Deco cab, sliding doors, floor dial, flickering EXIT sign, handrails, lamp
+- 🧪 Lobby elevator on the plaza plinth, boarding checks 5×/s, max 8 (extras moved back out)
+- 🧪 Countdown 20 s → 5 s once 4 or more riders are aboard; the dial and the inside panel show the countdown and rider count
+- 🧪 The doors close, and the party is whoever is inside at that moment
+- 🧪 Ride FX: dimmed screen, spinning floor counter, camera shake, flickering cab lights
+- 🧪 Arrival: riders keep their exact spot when moved into the floor's arrival cab; floor reveal card; danger warning screen
+- 🧪 Placeholder floor "THE WAITING ROOM" with a pit, stepping stones and the Exit Lift
+- 🧪 Collapse timer, escape detection (checked by the server), fall/knockout/HOME = fail, escape bonus Cash, first-out bonus
+- 🧪 Return to the lobby; the floor is cleaned up; disconnects handled
+- ⬜ Elevator skins (Phase 10, cosmetic)
 
 ## Phase 3: Floors and runs
-- ⬜ RunManager (depth, party, Go Deeper / Go Home vote)
-- ⬜ FloorService module interface and floor slots at Y = −1000
+- ⬜ RunManager: depth, Go Deeper / Go Home choice at the Exit Lift
+- ⬜ Floor catalog with depth bands and weights (module interface already set by WaitingRoom)
 - ⬜ 3 starter floors: Lava Rise, Vanishing Tiles, Laser Hall
 - ⬜ Collapse timer, Exit Lift, failure pull-back
 

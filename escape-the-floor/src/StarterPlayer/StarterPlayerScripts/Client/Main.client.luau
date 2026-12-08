@@ -7,7 +7,8 @@ local Controllers = script.Parent:WaitForChild("Controllers")
 local ORDER = {
 	"HudController",
 	"BaseController",
-	-- Phase 2+: "ElevatorController", "FloorController", "CarryController", …
+	"ElevatorController",
+	-- Phase 3+: "FloorController", "CarryController", …
 }
 
 for _, name in ORDER do

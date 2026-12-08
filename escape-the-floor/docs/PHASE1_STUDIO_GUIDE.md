@@ -25,12 +25,15 @@ ReplicatedStorage
 ServerScriptService
   └ Server
       ├ Main          (Script; starts the game)
-      └ Services      (BaseService, DataService, EconomyService, LobbyService, PolicyGate, RemoteGuard)
+      ├ Floors        (WaitingRoom, the placeholder floor)
+      ├ Lib           (ElevatorCab)
+      └ Services      (BaseService, DataService, EconomyService, ElevatorService, LobbyService,
+                       PolicyGate, RemoteGuard, RunManager)
 StarterPlayer
   └ StarterPlayerScripts
       └ Client
           ├ Main      (LocalScript)
-          ├ Controllers (BaseController, HudController)
+          ├ Controllers (BaseController, ElevatorController, HudController)
           └ UI        (Theme)
 ```
 The 3D view will look empty at first. **That's normal.** The lobby and bases are built by the scripts
@@ -54,8 +57,8 @@ when the game starts.
   - a toast at the top: *"Welcome to ESCAPE THE FLOOR! This is your base."*
 - Walk out of the door: above it is a sign with **YOUR NAME'S BASE**, and a floating
   **"YOUR BASE ▼"** marker.
-- In the middle of the map is a round marble plaza with lamps, clover emblems and a brass **elevator**
-  that says "OUT OF ORDER". The elevator gets built properly in Phase 2.
+- In the middle of the map is a round marble plaza with lamps, clover emblems and the brass-and-velvet
+  **elevator** with its doors open. Walk in to ride it (Phase 2 tests are in TESTING.md).
 - **Top-right:** your Cash (`$100`). **Bottom:** a green **HOME** button.
 
 ## Step 4: Run the Phase 1 tests

@@ -81,6 +81,34 @@ Config.Base = {
 	CashPadCooldown = 1,
 }
 
+--------------------------------------------------------------------------------
+-- Elevator (Phase 2)
+--------------------------------------------------------------------------------
+Config.Elevator = {
+	Capacity = 8,
+	Countdown = 20, -- seconds once the first rider steps in
+	FastCountdown = 5, -- countdown drops to this once FastThreshold riders are aboard
+	FastThreshold = 4,
+	DoorTime = 1.2, -- seconds for the doors to slide
+	RideTime = 6, -- seconds of shaking and flickering before arrival
+	ReturnTime = 3, -- seconds before the lobby elevator accepts riders again
+	InteriorSize = Vector3.new(14, 14, 14),
+	DoorWidth = 8,
+	DoorHeight = 11,
+}
+
+--------------------------------------------------------------------------------
+-- Runs (Phase 2 uses one placeholder floor; Phase 3 adds the real floor catalog)
+--------------------------------------------------------------------------------
+Config.Run = {
+	FloorAltitude = 1500, -- floors are built high above the lobby, out of sight
+	SlotSpacing = 600, -- distance between simultaneous runs
+	MaxSlots = 8,
+	FallMargin = 40, -- falling this far below a floor counts as failing
+	EscapeBonusPerDepth = 50, -- Cash for escaping floor N = N × this
+	FirstOutBonus = 0.5, -- first player out gets +50%
+}
+
 Config.GamePasses = {
 	VIP = 0, -- fill in after creating the pass in Creator Hub
 }
@@ -182,6 +210,8 @@ Remotes.Definitions = {
 	Notify = { Kind = "Event", Direction = "ServerToClient" }, -- (text, kind)
 	BaseAssigned = { Kind = "Event", Direction = "ServerToClient" }, -- (baseModel, isFirstJoin)
 	CashCollected = { Kind = "Event", Direction = "ServerToClient" }, -- (amount, position)
+	ElevatorState = { Kind = "Event", Direction = "ServerToClient" }, -- (state table), to everyone
+	RunEvent = { Kind = "Event", Direction = "ServerToClient" }, -- (kind, data), to run members
 
 	-- Client → server intents ---------------------------------------------------
 	GoHome = {
@@ -262,7 +292,433 @@ function Signal.Fire(self: Signal, ...: any)
 end
 
 return Signal
-]]></ProtectedString></Properties></Item></Item></Item><Item class="ServerScriptService" referent="RBX0000000F"><Properties><string name="Name">ServerScriptService</string></Properties><Item class="Folder" referent="RBX0000000E"><Properties><string name="Name">Server</string></Properties><Item class="Script" referent="RBX00000006"><Properties><string name="Name">Main</string><ProtectedString name="Source"><![CDATA[--!strict
+]]></ProtectedString></Properties></Item></Item></Item><Item class="ServerScriptService" referent="RBX00000015"><Properties><string name="Name">ServerScriptService</string></Properties><Item class="Folder" referent="RBX00000014"><Properties><string name="Name">Server</string></Properties><Item class="Folder" referent="RBX00000007"><Properties><string name="Name">Floors</string></Properties><Item class="ModuleScript" referent="RBX00000006"><Properties><string name="Name">WaitingRoom</string><ProtectedString name="Source"><![CDATA[--!strict
+-- Floor: THE WAITING ROOM (placeholder, depth 1)
+--
+-- The simplest possible floor. It exists so the elevator → floor → escape loop can be tested in Phase 2.
+-- Every floor module follows this interface (Phase 3 adds many more):
+--
+--   Floor.Name      string
+--   Floor.Hint      string, shown under the name when the doors open
+--   Floor.Warning   string?, shown on a red warning screen for dangerous floors
+--   Floor.Duration  seconds before the floor "collapses"
+--   Floor.Build(origin: CFrame, depth: number) -> {
+--       Model: Model,           everything the floor built (destroyed on cleanup)
+--       ArrivalOrigin: CFrame,  where the arrival cab goes (doors face into the floor)
+--       ExitOrigin: CFrame,     where the Exit Lift goes
+--       Tick: ((dt) -> ())?,    optional per-step hazard logic
+--   }
+--
+-- Layout (local space): the arrival cab at +Z, the Exit Lift at -Z, and a pit with stepping stones between them.
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Config = require(ReplicatedStorage.Shared.Config)
+
+local Floor = {}
+
+Floor.Name = "THE WAITING ROOM"
+Floor.Hint = "Cross the gap and reach the EXIT LIFT before the floor collapses!"
+Floor.Warning = nil :: string?
+Floor.Duration = 60
+
+local C = Config.Colors
+
+local function part(props: { [string]: any }): Part
+	local p = Instance.new("Part")
+	p.Anchored = true
+	p.TopSurface = Enum.SurfaceType.Smooth
+	p.BottomSurface = Enum.SurfaceType.Smooth
+	local parent = props.Parent
+	props.Parent = nil
+	for k, v in props do
+		(p :: any)[k] = v
+	end
+	p.Parent = parent
+	return p
+end
+
+function Floor.Build(origin: CFrame, _depth: number)
+	local model = Instance.new("Model")
+	model.Name = "Floor_WaitingRoom"
+
+	local carpet = Color3.fromRGB(90, 30, 45)
+	-- Front section: from the arrival cab to the edge of the pit
+	part({
+		Name = "FrontFloor",
+		Size = Vector3.new(40, 1, 72),
+		CFrame = origin * CFrame.new(0, -0.5, 31),
+		Color = carpet,
+		Material = Enum.Material.Carpet,
+		Parent = model,
+	})
+	-- Back section: from the far side of the pit to the Exit Lift
+	part({
+		Name = "BackFloor",
+		Size = Vector3.new(40, 1, 42),
+		CFrame = origin * CFrame.new(0, -0.5, -46),
+		Color = carpet,
+		Material = Enum.Material.Carpet,
+		Parent = model,
+	})
+	-- Stepping stones over the pit (falling in counts as failing)
+	for i, spec in { { -4, -8.5 }, { 4, -15 }, { -3, -21.5 } } do
+		part({
+			Name = "Stone_" .. i,
+			Size = Vector3.new(6, 1, 5),
+			CFrame = origin * CFrame.new(spec[1], -0.5, spec[2]),
+			Color = C.Brass,
+			Material = Enum.Material.Metal,
+			Parent = model,
+		})
+	end
+	-- Side walls, plus green neon strips so the room reads in the dark
+	for _, x in { -20.5, 20.5 } do
+		part({
+			Name = "Wall",
+			Size = Vector3.new(1, 24, 134),
+			CFrame = origin * CFrame.new(x, 12, 0),
+			Color = Color3.fromRGB(40, 30, 45),
+			Material = Enum.Material.Plaster,
+			Parent = model,
+		})
+		local strip = part({
+			Name = "Strip",
+			Size = Vector3.new(0.3, 0.4, 134),
+			CFrame = origin * CFrame.new(x * 0.97, 6, 0),
+			Color = C.Clover,
+			Material = Enum.Material.Neon,
+			CanCollide = false,
+			Parent = model,
+		})
+		local light = Instance.new("SurfaceLight")
+		light.Face = if x < 0 then Enum.NormalId.Right else Enum.NormalId.Left
+		light.Range = 14
+		light.Brightness = 1.2
+		light.Color = C.Clover
+		light.Parent = strip
+	end
+	-- Hanging sign pointing at the exit
+	local sign = part({
+		Name = "ExitArrow",
+		Size = Vector3.new(16, 3, 0.4),
+		CFrame = origin * CFrame.new(0, 16, 20),
+		Color = C.Night,
+		Material = Enum.Material.SmoothPlastic,
+		CanCollide = false,
+		Parent = model,
+	})
+	local gui = Instance.new("SurfaceGui")
+	gui.Face = Enum.NormalId.Back -- faces the arrival cab (+Z)
+	gui.LightInfluence = 0
+	gui.Brightness = 2
+	local label = Instance.new("TextLabel")
+	label.Size = UDim2.fromScale(1, 1)
+	label.BackgroundTransparency = 1
+	label.Font = Enum.Font.Arcade
+	label.TextScaled = true
+	label.TextColor3 = Color3.fromRGB(255, 80, 60)
+	label.Text = "EXIT LIFT ▲"
+	label.Parent = gui
+	gui.Parent = sign
+
+	return {
+		Model = model,
+		-- Arrival cab at +Z with its doors facing -Z (into the room)
+		ArrivalOrigin = origin * CFrame.new(0, 0, 58),
+		-- Exit Lift at -Z with its doors facing +Z (toward the players)
+		ExitOrigin = origin * CFrame.new(0, 0, -58) * CFrame.Angles(0, math.pi, 0),
+		Tick = nil,
+	}
+end
+
+return Floor
+]]></ProtectedString></Properties></Item></Item><Item class="Folder" referent="RBX00000009"><Properties><string name="Name">Lib</string></Properties><Item class="ModuleScript" referent="RBX00000008"><Properties><string name="Name">ElevatorCab</string><ProtectedString name="Source"><![CDATA[--!strict
+-- ElevatorCab: builds one elevator cab and controls its doors, dial and interior checks.
+-- Used for the lobby elevator and for the Exit Lift on every floor, so they look like the same
+-- machine: a brass-and-velvet Art Deco cab with a green floor dial and a flickering EXIT sign.
+--
+-- Local space: the doors are on the cab's front face (-Z). Pass a CFrame whose LookVector
+-- points the way the doors should face. The origin is the center of the cab floor's top surface.
+
+local CollectionService = game:GetService("CollectionService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
+
+local Config = require(ReplicatedStorage.Shared.Config)
+
+local ElevatorCab = {}
+ElevatorCab.__index = ElevatorCab
+
+local C = Config.Colors
+local E = Config.Elevator
+
+export type Cab = typeof(setmetatable(
+	{} :: {
+		Model: Model,
+		Origin: CFrame,
+		LeftDoor: BasePart,
+		RightDoor: BasePart,
+		DialLabel: TextLabel,
+		InfoLabel: TextLabel,
+		DoorsOpen: boolean,
+		_closed: { CFrame },
+		_open: { CFrame },
+	},
+	ElevatorCab
+))
+
+local function part(props: { [string]: any }): Part
+	local p = Instance.new("Part")
+	p.Anchored = true
+	p.TopSurface = Enum.SurfaceType.Smooth
+	p.BottomSurface = Enum.SurfaceType.Smooth
+	local parent = props.Parent
+	props.Parent = nil
+	for k, v in props do
+		(p :: any)[k] = v
+	end
+	p.Parent = parent
+	return p
+end
+
+local function surfaceText(target: BasePart, face: Enum.NormalId, text: string, color: Color3): TextLabel
+	local gui = Instance.new("SurfaceGui")
+	gui.Face = face
+	gui.LightInfluence = 0
+	gui.Brightness = 2
+	gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+	gui.PixelsPerStud = 40
+	local label = Instance.new("TextLabel")
+	label.Size = UDim2.fromScale(1, 1)
+	label.BackgroundTransparency = 1
+	label.Font = Enum.Font.Arcade
+	label.TextScaled = true
+	label.TextColor3 = color
+	label.Text = text
+	label.Parent = gui
+	gui.Parent = target
+	return label
+end
+
+-- Builds a cab at `origin` and parents it to `parent`.
+function ElevatorCab.new(origin: CFrame, name: string, parent: Instance): Cab
+	local size = E.InteriorSize
+	local w, d, h = size.X, size.Z, size.Y
+	local t = 1 -- wall thickness
+	local halfW, halfD = w / 2, d / 2
+
+	local model = Instance.new("Model")
+	model.Name = name
+
+	local floor = part({
+		Name = "Floor",
+		Size = Vector3.new(w + 2 * t, 1, d + 2 * t),
+		CFrame = origin * CFrame.new(0, -0.5, 0),
+		Color = Color3.fromRGB(70, 45, 30),
+		Material = Enum.Material.WoodPlanks,
+		Parent = model,
+	})
+	model.PrimaryPart = floor
+
+	-- Velvet walls and ceiling
+	local function wall(sz: Vector3, offset: Vector3, nm: string)
+		part({
+			Name = nm,
+			Size = sz,
+			CFrame = origin * CFrame.new(offset),
+			Color = C.Velvet,
+			Material = Enum.Material.Fabric,
+			Parent = model,
+		})
+	end
+	wall(Vector3.new(w + 2 * t, h, t), Vector3.new(0, h / 2, halfD + t / 2), "BackWall")
+	wall(Vector3.new(t, h, d), Vector3.new(-halfW - t / 2, h / 2, 0), "LeftWall")
+	wall(Vector3.new(t, h, d), Vector3.new(halfW + t / 2, h / 2, 0), "RightWall")
+	wall(Vector3.new(w + 2 * t, t, d + 2 * t), Vector3.new(0, h + t / 2, 0), "Ceiling")
+
+	-- Front wall with the doorway
+	local sideW = (w + 2 * t - E.DoorWidth) / 2
+	for _, sign in { -1, 1 } do
+		part({
+			Name = "FrontWall",
+			Size = Vector3.new(sideW, h, t),
+			CFrame = origin * CFrame.new(sign * (E.DoorWidth / 2 + sideW / 2), h / 2, -halfD - t / 2),
+			Color = C.Brass,
+			Material = Enum.Material.Metal,
+			Parent = model,
+		})
+	end
+	part({
+		Name = "Header",
+		Size = Vector3.new(E.DoorWidth, h - E.DoorHeight, t),
+		CFrame = origin * CFrame.new(0, E.DoorHeight + (h - E.DoorHeight) / 2, -halfD - t / 2),
+		Color = C.Brass,
+		Material = Enum.Material.Metal,
+		Parent = model,
+	})
+
+	-- Sliding doors: closed in the doorway, open tucked behind the front wall pieces.
+	local doorW = E.DoorWidth / 2
+	local doorZ = -halfD - t - 0.3
+	local closed = {
+		origin * CFrame.new(-doorW / 2, E.DoorHeight / 2, doorZ),
+		origin * CFrame.new(doorW / 2, E.DoorHeight / 2, doorZ),
+	}
+	local opened = {
+		origin * CFrame.new(-doorW / 2 - doorW + 0.2, E.DoorHeight / 2, doorZ),
+		origin * CFrame.new(doorW / 2 + doorW - 0.2, E.DoorHeight / 2, doorZ),
+	}
+	local doors = {}
+	for i = 1, 2 do
+		doors[i] = part({
+			Name = if i == 1 then "LeftDoor" else "RightDoor",
+			Size = Vector3.new(doorW, E.DoorHeight, 0.4),
+			CFrame = closed[i],
+			Color = Color3.fromRGB(200, 160, 70),
+			Material = Enum.Material.Metal,
+			Reflectance = 0.2,
+			Parent = model,
+		})
+	end
+
+	-- Dial above the door (outside) and an info panel inside on the back wall.
+	local dial = part({
+		Name = "Dial",
+		Size = Vector3.new(8, 2.6, 0.4),
+		CFrame = origin * CFrame.new(0, h - 1.4, -halfD - t - 0.25),
+		Color = C.Night,
+		Material = Enum.Material.SmoothPlastic,
+		Parent = model,
+	})
+	local dialLabel = surfaceText(dial, Enum.NormalId.Front, "▼ FLOOR ?", C.Clover)
+
+	local exitSign = part({
+		Name = "ExitSign",
+		Size = Vector3.new(4, 1.2, 0.3),
+		CFrame = origin * CFrame.new(0, h + 1.4, -halfD - t - 0.2),
+		Color = Color3.fromRGB(30, 10, 10),
+		Material = Enum.Material.SmoothPlastic,
+		Parent = model,
+	})
+	surfaceText(exitSign, Enum.NormalId.Front, "EXIT", Color3.fromRGB(255, 70, 50))
+	CollectionService:AddTag(exitSign, "ExitSign") -- clients make it flicker
+
+	local panel = part({
+		Name = "InfoPanel",
+		Size = Vector3.new(6, 2.4, 0.2),
+		CFrame = origin * CFrame.new(0, 9, halfD - 0.15), -- Front (-Z) faces into the cab
+		Color = C.Night,
+		Material = Enum.Material.SmoothPlastic,
+		CanCollide = false,
+		Parent = model,
+	})
+	local infoLabel = surfaceText(panel, Enum.NormalId.Front, "", C.Brass)
+
+	-- Brass handrail on three walls and a warm ceiling light
+	for _, spec in {
+		{ Vector3.new(w - 1, 0.3, 0.3), Vector3.new(0, 3.5, halfD - 0.5) },
+		{ Vector3.new(0.3, 0.3, d - 1), Vector3.new(-halfW + 0.5, 3.5, 0) },
+		{ Vector3.new(0.3, 0.3, d - 1), Vector3.new(halfW - 0.5, 3.5, 0) },
+	} do
+		part({
+			Name = "Handrail",
+			Size = spec[1],
+			CFrame = origin * CFrame.new(spec[2]),
+			Color = C.Brass,
+			Material = Enum.Material.Metal,
+			CanCollide = false,
+			Parent = model,
+		})
+	end
+	local lamp = part({
+		Name = "CeilingLamp",
+		Size = Vector3.new(4, 0.3, 4),
+		CFrame = origin * CFrame.new(0, h - 0.2, 0),
+		Color = Color3.fromRGB(255, 225, 170),
+		Material = Enum.Material.Neon,
+		CanCollide = false,
+		Parent = model,
+	})
+	local light = Instance.new("PointLight")
+	light.Name = "CabLight"
+	light.Range = 16
+	light.Brightness = 1.6
+	light.Color = Color3.fromRGB(255, 215, 160)
+	light.Parent = lamp
+	CollectionService:AddTag(lamp, "CabLamp") -- clients flicker it during rides
+
+	model.ModelStreamingMode = Enum.ModelStreamingMode.Persistent
+	model.Parent = parent
+
+	local self = setmetatable({
+		Model = model,
+		Origin = origin,
+		LeftDoor = doors[1],
+		RightDoor = doors[2],
+		DialLabel = dialLabel,
+		InfoLabel = infoLabel,
+		DoorsOpen = false,
+		_closed = closed,
+		_open = opened,
+	}, ElevatorCab)
+	return self
+end
+
+-- Slides the doors. Returns once the tween has finished (unless instant).
+function ElevatorCab.SetDoors(self: Cab, open: boolean, instant: boolean?)
+	self.DoorsOpen = open
+	local targets = if open then self._open else self._closed
+	if instant then
+		self.LeftDoor.CFrame = targets[1]
+		self.RightDoor.CFrame = targets[2]
+		return
+	end
+	local info = TweenInfo.new(E.DoorTime, Enum.EasingStyle.Quad, Enum.EasingDirection.InOut)
+	local tween = TweenService:Create(self.LeftDoor, info, { CFrame = targets[1] })
+	TweenService:Create(self.RightDoor, info, { CFrame = targets[2] }):Play()
+	tween:Play()
+	tween.Completed:Wait()
+end
+
+function ElevatorCab.SetDial(self: Cab, text: string, color: Color3?)
+	self.DialLabel.Text = text
+	self.DialLabel.TextColor3 = color or C.Clover
+end
+
+function ElevatorCab.SetInfo(self: Cab, text: string)
+	self.InfoLabel.Text = text
+end
+
+-- True if a world position is inside the cab's interior.
+function ElevatorCab.IsInside(self: Cab, position: Vector3): boolean
+	local size = E.InteriorSize
+	local rel = self.Origin:PointToObjectSpace(position)
+	return math.abs(rel.X) <= size.X / 2 and math.abs(rel.Z) <= size.Z / 2 and rel.Y >= -1 and rel.Y <= size.Y
+end
+
+-- Where to put a rider so they keep their spot when moved between two cabs.
+function ElevatorCab.Transfer(from: Cab, to: Cab, rootCFrame: CFrame): CFrame
+	return to.Origin * from.Origin:ToObjectSpace(rootCFrame)
+end
+
+-- A spot inside the cab for placing players (spread out in a ring so nobody overlaps).
+function ElevatorCab.SpotFor(self: Cab, index: number): CFrame
+	local a = (index - 1) / 8 * math.pi * 2
+	return self.Origin * CFrame.new(math.cos(a) * 3.5, 3, math.sin(a) * 3.5 + 1)
+end
+
+-- Position just outside the doors, facing away from the cab.
+function ElevatorCab.OutsideSpot(self: Cab): CFrame
+	return self.Origin * CFrame.new(0, 3, -E.InteriorSize.Z / 2 - 6)
+end
+
+function ElevatorCab.Destroy(self: Cab)
+	self.Model:Destroy()
+end
+
+return ElevatorCab
+]]></ProtectedString></Properties></Item></Item><Item class="Script" referent="RBX0000000A"><Properties><string name="Name">Main</string><ProtectedString name="Source"><![CDATA[--!strict
 -- Server bootstrap: initializes services in dependency order.
 -- Each service exposes Init() and optionally Start(). Remotes are created first so clients never
 -- wait on missing ones.
@@ -276,7 +732,9 @@ local ORDER = {
 	"EconomyService", -- Cash, leaderstats, client snapshots
 	"LobbyService", -- lighting and lobby geometry
 	"BaseService", -- personal bases, spawning, Cash Pad
-	-- Phase 2+: "ElevatorService", "RunManager", "FloorService", "EggService", …
+	"RunManager", -- floor runs: build, escape checks, rewards, cleanup
+	"ElevatorService", -- the shared lobby elevator
+	-- Phase 3+: "FloorService", "EggService", …
 }
 
 local services = {}
@@ -300,7 +758,7 @@ for _, name in ORDER do
 end
 
 print("[ESCAPE THE FLOOR] server ready")
-]]></ProtectedString></Properties></Item><Item class="Folder" referent="RBX0000000D"><Properties><string name="Name">Services</string></Properties><Item class="ModuleScript" referent="RBX00000007"><Properties><string name="Name">BaseService</string><ProtectedString name="Source"><![CDATA[--!strict
+]]></ProtectedString></Properties></Item><Item class="Folder" referent="RBX00000013"><Properties><string name="Name">Services</string></Properties><Item class="ModuleScript" referent="RBX0000000B"><Properties><string name="Name">BaseService</string><ProtectedString name="Source"><![CDATA[--!strict
 -- BaseService: personal bases.
 --   * Builds Config.Base.Count bases in a ring around the lobby, each with its door facing the elevator.
 --   * Assigns a free base when a player's profile loads and frees it when they leave.
@@ -329,6 +787,9 @@ local BaseService = {}
 
 BaseService.BaseAssigned = Signal.new() -- (player, base)
 BaseService.BaseReleased = Signal.new() -- (player, base)
+-- Called (in order) when a player presses HOME, before they are teleported. RunManager uses this to
+-- count it as giving up on a floor.
+BaseService.GoHomeHooks = {} :: { (Player) -> () }
 
 local C = Config.Colors
 local B = Config.Base
@@ -774,6 +1235,9 @@ function BaseService.Init()
 	end)
 
 	RemoteGuard.OnEvent("GoHome", function(player)
+		for _, hook in BaseService.GoHomeHooks do
+			hook(player)
+		end
 		if not BaseService.SendHome(player) then
 			RemoteGuard.Notify(player, "Can't go home right now.", "error")
 		end
@@ -796,7 +1260,7 @@ function BaseService.Init()
 end
 
 return BaseService
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000008"><Properties><string name="Name">DataService</string><ProtectedString name="Source"><![CDATA[--!strict
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX0000000C"><Properties><string name="Name">DataService</string><ProtectedString name="Source"><![CDATA[--!strict
 -- DataService: session-locked player profiles on DataStoreService.
 --
 -- * Load uses UpdateAsync to claim a session lock (JobId + timestamp), so two servers can never
@@ -1092,7 +1556,7 @@ function DataService.Start()
 end
 
 return DataService
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000009"><Properties><string name="Name">EconomyService</string><ProtectedString name="Source"><![CDATA[--!strict
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX0000000D"><Properties><string name="Name">EconomyService</string><ProtectedString name="Source"><![CDATA[--!strict
 -- EconomyService: the ONLY place Cash changes.
 --   * AddCash / SpendCash. Every other service goes through these and never edits data.Cash directly.
 --   * leaderstats (the player list in the top-right of the Roblox UI).
@@ -1218,13 +1682,227 @@ function EconomyService.Init()
 end
 
 return EconomyService
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX0000000A"><Properties><string name="Name">LobbyService</string><ProtectedString name="Source"><![CDATA[--!strict
--- LobbyService: builds the central lobby (ground, round plaza, paths to every base, elevator
--- placeholder, clover emblem, spawn) and sets the lighting mood.
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX0000000E"><Properties><string name="Name">ElevatorService</string><ProtectedString name="Source"><![CDATA[--!strict
+-- ElevatorService: the shared lobby elevator.
+--
+-- States:
+--   Idle       doors open, nobody inside
+--   Countdown  at least one rider inside; departs at DepartAt (shortened when FastThreshold riders board)
+--   Closing    doors sliding shut; whoever is inside when they finish is the party
+--   Riding     the party is on its way (RunManager takes over)
+--   Returning  a short pause, then the doors reopen for the next group
+--
+-- The server checks who is inside the cab 5 times a second, from its own view of character positions.
+-- At most Capacity riders: anyone who steps in after it's full is moved back outside.
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Config = require(ReplicatedStorage.Shared.Config)
+
+local DataService = require(script.Parent.DataService)
+local RemoteGuard = require(script.Parent.RemoteGuard)
+local RunManager = require(script.Parent.RunManager)
+local ElevatorCab = require(script.Parent.Parent.Lib.ElevatorCab)
+
+local ElevatorService = {}
+
+local E = Config.Elevator
+local C = Config.Colors
+
+type State = "Idle" | "Countdown" | "Closing" | "Riding" | "Returning"
+
+local cab: ElevatorCab.Cab
+local state: State = "Idle"
+local departAt = 0
+local boardedAt: { [Player]: number } = {} -- when each current occupant stepped in (first come, first served)
+local lastBroadcast = ""
+
+local function rootOf(player: Player): BasePart?
+	local char = player.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if not char or not hum or hum.Health <= 0 then
+		return nil
+	end
+	return char:FindFirstChild("HumanoidRootPart") :: BasePart?
+end
+
+-- Players physically inside the cab who are allowed to ride, oldest boarder first.
+local function occupants(): { Player }
+	local list = {}
+	local now = os.clock()
+	for _, player in Players:GetPlayers() do
+		local root = rootOf(player)
+		local inside = root ~= nil
+			and cab:IsInside(root.Position)
+			and not RunManager.IsInRun(player)
+			and DataService.Get(player) ~= nil
+		if inside then
+			boardedAt[player] = boardedAt[player] or now
+			table.insert(list, player)
+		else
+			boardedAt[player] = nil
+		end
+	end
+	table.sort(list, function(a, b)
+		return boardedAt[a] < boardedAt[b]
+	end)
+	return list
+end
+
+-- Moves anyone over capacity back out through the doors.
+local function enforceCapacity(list: { Player }): { Player }
+	if #list <= E.Capacity then
+		return list
+	end
+	local kept = {}
+	for i, player in list do
+		if i <= E.Capacity then
+			table.insert(kept, player)
+		else
+			boardedAt[player] = nil
+			local char = player.Character
+			if char then
+				char:PivotTo(cab:OutsideSpot())
+			end
+			RemoteGuard.Notify(player, "The elevator is full! Catch the next one.", "error")
+		end
+	end
+	return kept
+end
+
+local function broadcast(riders: { Player })
+	local ids = {}
+	for _, p in riders do
+		table.insert(ids, p.UserId)
+	end
+	local payload = {
+		State = state,
+		Riders = ids,
+		Capacity = E.Capacity,
+		DepartAt = departAt,
+	}
+	-- Only send when something visible changed.
+	local key = state .. "|" .. table.concat(ids, ",") .. "|" .. math.floor(departAt)
+	if key ~= lastBroadcast then
+		lastBroadcast = key
+		RemoteGuard.FireAll("ElevatorState", payload)
+	end
+end
+
+local function setState(s: State)
+	state = s
+end
+
+local function depart()
+	setState("Closing")
+	cab:SetDial("DOORS CLOSING", C.Brass)
+	broadcast(occupants())
+	cab:SetDoors(false) -- yields until shut
+
+	local party = enforceCapacity(occupants())
+	if #party == 0 then
+		cab:SetDoors(true)
+		setState("Idle")
+		return
+	end
+
+	setState("Riding")
+	cab:SetDial("▼ ▼ ▼", Color3.fromRGB(255, 80, 60))
+	cab:SetInfo("")
+	broadcast(party)
+	task.spawn(RunManager.StartRun, party, cab)
+	task.wait(E.RideTime + 0.5)
+
+	-- The riders have been moved to their floor; this cab "comes back" empty.
+	setState("Returning")
+	cab:SetDial("RETURNING…", C.Muted)
+	broadcast({})
+	task.wait(E.ReturnTime)
+	cab:SetDial("▼ FLOOR ?")
+	cab:SetDoors(true)
+	setState("Idle")
+end
+
+local function step()
+	if state ~= "Idle" and state ~= "Countdown" then
+		return
+	end
+	local riders = enforceCapacity(occupants())
+	local now = workspace:GetServerTimeNow()
+
+	if state == "Idle" then
+		if #riders > 0 then
+			setState("Countdown")
+			departAt = now + E.Countdown
+		end
+	elseif state == "Countdown" then
+		if #riders == 0 then
+			setState("Idle")
+		elseif #riders >= E.FastThreshold then
+			departAt = math.min(departAt, now + E.FastCountdown)
+		end
+	end
+
+	if state == "Countdown" then
+		local left = math.max(0, math.ceil(departAt - now))
+		cab:SetDial(("DEPARTS IN %d"):format(left), C.Brass)
+		cab:SetInfo(("%d / %d RIDERS"):format(#riders, E.Capacity))
+		broadcast(riders)
+		if now >= departAt then
+			task.spawn(depart)
+		end
+	else
+		cab:SetDial("▼ FLOOR ?")
+		cab:SetInfo(("0 / %d RIDERS"):format(E.Capacity))
+		broadcast(riders)
+	end
+end
+
+function ElevatorService.GetCab(): ElevatorCab.Cab
+	return cab
+end
+
+function ElevatorService.Init()
+	-- Brass plinth in the middle of the plaza, then the cab on top with its doors facing the spawn (+Z).
+	local plinthSize = Config.Lobby.ElevatorPlinthSize
+	local plinth = Instance.new("Part")
+	plinth.Name = "ElevatorPlinth"
+	plinth.Anchored = true
+	plinth.Size = plinthSize
+	plinth.CFrame = CFrame.new(0, plinthSize.Y / 2, 0)
+	plinth.Color = C.Brass
+	plinth.Material = Enum.Material.Metal
+	plinth.Parent = workspace
+
+	local top = plinthSize.Y
+	local origin = CFrame.lookAt(Vector3.new(0, top, 0), Vector3.new(0, top, 1))
+	cab = ElevatorCab.new(origin, "LobbyElevator", workspace)
+	cab:SetDoors(true, true)
+	cab:SetInfo(("0 / %d RIDERS"):format(E.Capacity))
+
+	Players.PlayerRemoving:Connect(function(player)
+		boardedAt[player] = nil
+	end)
+
+	task.spawn(function()
+		while true do
+			task.wait(0.2)
+			local ok, err = pcall(step)
+			if not ok then
+				warn("[ElevatorService] " .. tostring(err))
+			end
+		end
+	end)
+end
+
+return ElevatorService
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX0000000F"><Properties><string name="Name">LobbyService</string><ProtectedString name="Source"><![CDATA[--!strict
+-- LobbyService: builds the central lobby (ground, round plaza, paths to every base, clover emblems,
+-- lamps, spawn) and sets the lighting mood. The elevator itself is built by ElevatorService.
 --
 -- Want to build your own lobby by hand? Put a Model named "Lobby" in Workspace. This service
 -- will then leave the geometry alone and only set lighting.
--- The real elevator arrives in Phase 2. For now a closed "OUT OF ORDER" cab marks the spot.
 
 local Lighting = game:GetService("Lighting")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -1318,70 +1996,6 @@ local function setupLighting()
 		cc.Contrast = 0.06
 		cc.Parent = Lighting
 	end
-end
-
-local function buildElevatorPlaceholder(parent: Instance)
-	local model = Instance.new("Model")
-	model.Name = "ElevatorPlaceholder"
-	local size = Config.Lobby.ElevatorPlinthSize
-	local plinth = part({
-		Name = "Plinth",
-		Size = size,
-		CFrame = CFrame.new(0, size.Y / 2, 0),
-		Color = C.Brass,
-		Material = Enum.Material.Metal,
-		Parent = model,
-	})
-	model.PrimaryPart = plinth
-	-- Cab shell
-	local cab = part({
-		Name = "Cab",
-		Size = Vector3.new(14, 18, 14),
-		CFrame = CFrame.new(0, size.Y + 9, 0),
-		Color = C.Velvet,
-		Material = Enum.Material.Fabric,
-		Parent = model,
-	})
-	-- Brass door frame on all four sides (the lobby elevator is visible from every base)
-	for i = 0, 3 do
-		local face = CFrame.Angles(0, i * math.pi / 2, 0)
-		local frame = part({
-			Name = "DoorFrame",
-			Size = Vector3.new(9, 13, 0.6),
-			CFrame = CFrame.new(0, size.Y + 6.5, 0) * face * CFrame.new(0, 0, -7.2),
-			Color = C.Brass,
-			Material = Enum.Material.Metal,
-			Parent = model,
-		})
-		part({
-			Name = "Doors",
-			Size = Vector3.new(7.6, 11.8, 0.4),
-			CFrame = frame.CFrame * CFrame.new(0, -0.2, -0.2),
-			Color = Color3.fromRGB(60, 40, 30),
-			Material = Enum.Material.Wood,
-			Parent = model,
-		})
-		local dial = part({
-			Name = "Dial",
-			Size = Vector3.new(6, 3, 0.4),
-			CFrame = CFrame.new(0, size.Y + 15.5, 0) * face * CFrame.new(0, 0, -7.2),
-			Color = C.Night,
-			Material = Enum.Material.SmoothPlastic,
-			Parent = model,
-		})
-		LobbyService.Sign(dial, Enum.NormalId.Front, "▼ FLOOR ?", C.Clover)
-	end
-	local sign = part({
-		Name = "OutOfOrder",
-		Size = Vector3.new(10, 2.2, 0.3),
-		CFrame = cab.CFrame * CFrame.new(0, -3, -7.6),
-		Color = Color3.fromRGB(240, 220, 120),
-		Material = Enum.Material.SmoothPlastic,
-		CanCollide = false,
-		Parent = model,
-	})
-	LobbyService.Sign(sign, Enum.NormalId.Front, "OUT OF ORDER · OPENING SOON", C.Night)
-	model.Parent = parent
 end
 
 local function buildLobby()
@@ -1484,7 +2098,6 @@ local function buildLobby()
 	LobbyService.Sign(welcome, Enum.NormalId.Front, "ESCAPE THE FLOOR", C.Brass)
 	LobbyService.Sign(welcome, Enum.NormalId.Back, "ESCAPE THE FLOOR", C.Brass)
 
-	buildElevatorPlaceholder(lobby)
 	lobby.Parent = workspace
 end
 
@@ -1501,7 +2114,7 @@ function LobbyService.Init()
 end
 
 return LobbyService
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX0000000B"><Properties><string name="Name">PolicyGate</string><ProtectedString name="Source"><![CDATA[--!strict
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000010"><Properties><string name="Name">PolicyGate</string><ProtectedString name="Source"><![CDATA[--!strict
 -- PolicyGate: caches PolicyService results per player.
 --
 -- ESCAPE THE FLOOR sells no random items for Robux (eggs are only ever earned by playing). This gate is still
@@ -1561,7 +2174,7 @@ function PolicyGate.Init()
 end
 
 return PolicyGate
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX0000000C"><Properties><string name="Name">RemoteGuard</string><ProtectedString name="Source"><![CDATA[--!strict
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000011"><Properties><string name="Name">RemoteGuard</string><ProtectedString name="Source"><![CDATA[--!strict
 -- RemoteGuard: the only place server code connects to remotes.
 --
 -- Every client→server call is:
@@ -1761,7 +2374,346 @@ function RemoteGuard.Init()
 end
 
 return RemoteGuard
-]]></ProtectedString></Properties></Item></Item></Item></Item><Item class="StarterPlayer" referent="RBX00000018"><Properties><string name="Name">StarterPlayer</string></Properties><Item class="StarterPlayerScripts" referent="RBX00000017"><Properties><string name="Name">StarterPlayerScripts</string></Properties><Item class="Folder" referent="RBX00000016"><Properties><string name="Name">Client</string></Properties><Item class="Folder" referent="RBX00000012"><Properties><string name="Name">Controllers</string></Properties><Item class="ModuleScript" referent="RBX00000010"><Properties><string name="Name">BaseController</string><ProtectedString name="Source"><![CDATA[--!strict
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000012"><Properties><string name="Name">RunManager</string><ProtectedString name="Source"><![CDATA[--!strict
+-- RunManager: one "run" = one elevator party's trip to a floor.
+--
+--   StartRun(party, lobbyCab)
+--     1. reserve a floor slot high above the lobby, build the floor, and its arrival cab and Exit Lift
+--     2. tell riders the ride started (client: shake, flicker) and pre-stream the floor
+--     3. after the ride, move every rider to the same spot in the arrival cab and open the doors
+--     4. every 0.25 s: entered the Exit Lift → ESCAPED; died, fell or went home → FAILED; left → removed
+--     5. when nobody is still active, or the collapse timer ends: pay rewards, send players back, clean up
+--
+-- The server decides everything. Escape is judged by the server's own view of each player's position.
+-- Phase 3 adds Go Deeper / Go Home, floor selection by depth, and floor hazards.
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Config = require(ReplicatedStorage.Shared.Config)
+
+local BaseService = require(script.Parent.BaseService)
+local DataService = require(script.Parent.DataService)
+local EconomyService = require(script.Parent.EconomyService)
+local RemoteGuard = require(script.Parent.RemoteGuard)
+local ElevatorCab = require(script.Parent.Parent.Lib.ElevatorCab)
+
+local FloorsFolder = script.Parent.Parent.Floors
+
+local RunManager = {}
+
+local R = Config.Run
+local E = Config.Elevator
+
+type MemberState = "Riding" | "Active" | "Escaped" | "Failed"
+
+type Run = {
+	Id: number,
+	Slot: number,
+	Depth: number,
+	Floor: any, -- floor module
+	Built: { [string]: any }?,
+	ArrivalCab: ElevatorCab.Cab?,
+	ExitCab: ElevatorCab.Cab?,
+	Members: { [Player]: MemberState },
+	EscapeOrder: number,
+	EndsAt: number,
+	FloorY: number,
+	Ended: boolean,
+	Conns: { RBXScriptConnection },
+}
+
+local slots: { [number]: Run? } = {}
+local runOf: { [Player]: Run } = {}
+local nextRunId = 0
+local lobbyCabRef: ElevatorCab.Cab? = nil
+
+local function send(run: Run, kind: string, data: { [string]: any }?)
+	for player in run.Members do
+		RemoteGuard.FireClient("RunEvent", player, kind, data or {})
+	end
+end
+
+local function rootOf(player: Player): BasePart?
+	local char = player.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if not char or not hum or hum.Health <= 0 then
+		return nil
+	end
+	return char:FindFirstChild("HumanoidRootPart") :: BasePart?
+end
+
+function RunManager.IsInRun(player: Player): boolean
+	return runOf[player] ~= nil
+end
+
+-- Picks the floor for a depth. Phase 2 has one placeholder floor; Phase 3 adds a weighted catalog.
+local function pickFloor(_depth: number): any
+	return require(FloorsFolder:WaitForChild("WaitingRoom") :: ModuleScript)
+end
+
+local function freeSlot(): number?
+	for i = 1, R.MaxSlots do
+		if not slots[i] then
+			return i
+		end
+	end
+	return nil
+end
+
+local function releaseMember(run: Run, player: Player)
+	run.Members[player] = nil
+	if runOf[player] == run then
+		runOf[player] = nil
+	end
+end
+
+-- Lobby landing spot for escaped players: just outside the lobby elevator's doors.
+local function lobbyLanding(index: number): CFrame
+	local cab = lobbyCabRef
+	if cab then
+		return cab:OutsideSpot() * CFrame.new((index % 4 - 1.5) * 3, 0, -(index // 4) * 3)
+	end
+	return CFrame.new(0, 5, 30)
+end
+
+local function fail(run: Run, player: Player, reason: string, sendHome: boolean)
+	if run.Members[player] ~= "Active" and run.Members[player] ~= "Riding" then
+		return
+	end
+	run.Members[player] = "Failed"
+	RemoteGuard.FireClient("RunEvent", player, "result", { Escaped = false, Reason = reason, Depth = run.Depth })
+	releaseMember(run, player)
+	if sendHome then
+		BaseService.SendHome(player)
+	end
+end
+
+local function escape(run: Run, player: Player)
+	if run.Members[player] ~= "Active" then
+		return
+	end
+	run.Members[player] = "Escaped"
+	run.EscapeOrder += 1
+	local first = run.EscapeOrder == 1
+	local reward = run.Depth * R.EscapeBonusPerDepth * (if first then 1 + R.FirstOutBonus else 1)
+	local added = EconomyService.AddCash(player, reward, "Escape")
+	local data = DataService.Get(player)
+	if data then
+		data.Stats.FloorsEscaped += 1
+		data.Stats.DeepestDepth = math.max(data.Stats.DeepestDepth, run.Depth)
+		DataService.MarkChanged(player)
+	end
+	RemoteGuard.FireClient("RunEvent", player, "escaped", { Reward = added, Place = run.EscapeOrder, Depth = run.Depth })
+	-- A short "lift ride" on the client, then back to the lobby.
+	local index = run.EscapeOrder
+	task.delay(2.5, function()
+		if player.Parent == Players then
+			local char = player.Character
+			if char then
+				char:PivotTo(lobbyLanding(index))
+			end
+			RemoteGuard.FireClient("RunEvent", player, "result", { Escaped = true, Reward = added, Depth = run.Depth })
+		end
+		releaseMember(run, player)
+	end)
+end
+
+local function cleanup(run: Run)
+	for _, conn in run.Conns do
+		conn:Disconnect()
+	end
+	if run.Built then
+		run.Built.Model:Destroy()
+	end
+	if run.ArrivalCab then
+		run.ArrivalCab:Destroy()
+	end
+	if run.ExitCab then
+		run.ExitCab:Destroy()
+	end
+	slots[run.Slot] = nil
+end
+
+local function endRun(run: Run)
+	if run.Ended then
+		return
+	end
+	run.Ended = true
+	for player, state in run.Members do
+		if state == "Active" or state == "Riding" then
+			fail(run, player, "The floor collapsed!", true)
+		end
+	end
+	-- Give escaped players time to be moved out before the floor disappears.
+	task.delay(4, function()
+		cleanup(run)
+	end)
+end
+
+local function stepRun(run: Run)
+	local active = 0
+	for player, state in run.Members do
+		if state ~= "Active" then
+			continue
+		end
+		if player.Parent ~= Players then
+			releaseMember(run, player)
+			continue
+		end
+		local root = rootOf(player)
+		if not root then
+			fail(run, player, "You were knocked out!", false) -- respawn already sends them home
+			continue
+		end
+		if root.Position.Y < run.FloorY - R.FallMargin then
+			fail(run, player, "You fell!", true)
+			continue
+		end
+		local exitCab = run.ExitCab
+		if exitCab and exitCab:IsInside(root.Position) then
+			escape(run, player)
+			continue
+		end
+		active += 1
+	end
+	if active == 0 or workspace:GetServerTimeNow() >= run.EndsAt then
+		local anyRiding = false
+		for _, state in run.Members do
+			if state == "Riding" then
+				anyRiding = true
+			end
+		end
+		if not anyRiding then
+			endRun(run)
+		end
+	end
+end
+
+-- Called by ElevatorService once the lobby doors have closed with `party` inside.
+function RunManager.StartRun(party: { Player }, lobbyCab: ElevatorCab.Cab)
+	lobbyCabRef = lobbyCab
+	local slot = freeSlot()
+	if not slot then
+		for _, p in party do
+			RemoteGuard.Notify(p, "All floors are busy. Try again in a moment!", "error")
+		end
+		return
+	end
+	nextRunId += 1
+	local depth = 1
+	local floor = pickFloor(depth)
+	local origin = CFrame.new(slot * R.SlotSpacing, R.FloorAltitude, 0)
+	local run: Run = {
+		Id = nextRunId,
+		Slot = slot,
+		Depth = depth,
+		Floor = floor,
+		Built = nil,
+		ArrivalCab = nil,
+		ExitCab = nil,
+		Members = {},
+		EscapeOrder = 0,
+		EndsAt = math.huge,
+		FloorY = origin.Y,
+		Ended = false,
+		Conns = {},
+	}
+	slots[slot] = run
+	for _, p in party do
+		run.Members[p] = "Riding"
+		runOf[p] = run
+	end
+
+	-- Build the floor while the lobby cab "rides".
+	local folder = Instance.new("Folder")
+	folder.Name = "Run_" .. run.Id
+	folder.Parent = workspace
+	local built = floor.Build(origin, depth)
+	built.Model.Parent = folder
+	run.Built = { Model = folder, Tick = built.Tick }
+	built.Model.Parent = folder
+	local arrival = ElevatorCab.new(built.ArrivalOrigin, "ArrivalCab", folder)
+	arrival:SetDoors(false, true)
+	arrival:SetDial("FLOOR " .. depth, Color3.fromRGB(255, 80, 60))
+	run.ArrivalCab = arrival
+	local exitCab = ElevatorCab.new(built.ExitOrigin, "ExitLift", folder)
+	exitCab:SetDoors(true, true)
+	exitCab:SetDial("EXIT LIFT")
+	exitCab:SetInfo("STEP INSIDE TO ESCAPE")
+	run.ExitCab = exitCab
+
+	send(run, "depart", { Duration = E.RideTime })
+	for p in run.Members do
+		task.spawn(function()
+			pcall(p.RequestStreamAroundAsync, p, built.ArrivalOrigin.Position, 5)
+		end)
+	end
+	task.wait(E.RideTime)
+
+	-- Arrive: move each rider to the same spot in the arrival cab.
+	for player in run.Members do
+		local root = rootOf(player)
+		if player.Parent ~= Players or not root then
+			releaseMember(run, player)
+			continue
+		end
+		local char = player.Character :: Model
+		char:PivotTo(ElevatorCab.Transfer(lobbyCab, arrival, root.CFrame))
+		run.Members[player] = "Active"
+	end
+	if next(run.Members) == nil then
+		endRun(run)
+		return
+	end
+
+	run.EndsAt = workspace:GetServerTimeNow() + floor.Duration + E.DoorTime
+	send(run, "arrive", {
+		Name = floor.Name,
+		Hint = floor.Hint,
+		Warning = floor.Warning,
+		Depth = depth,
+		EndsAt = run.EndsAt,
+	})
+	arrival:SetDoors(true)
+
+	-- Run loop
+	task.spawn(function()
+		local last = os.clock()
+		while not run.Ended do
+			task.wait(0.25)
+			local now = os.clock()
+			local tick = run.Built and run.Built.Tick
+			if tick then
+				local ok, err = pcall(tick, now - last)
+				if not ok then
+					warn("[RunManager] floor tick error: " .. tostring(err))
+				end
+			end
+			last = now
+			stepRun(run)
+		end
+	end)
+end
+
+function RunManager.Init()
+	Players.PlayerRemoving:Connect(function(player)
+		local run = runOf[player]
+		if run then
+			releaseMember(run, player)
+		end
+	end)
+	-- Pressing HOME during a run counts as giving up on the floor.
+	table.insert(BaseService.GoHomeHooks, function(player: Player)
+		local run = runOf[player]
+		if run then
+			fail(run, player, "You gave up and went home.", false)
+		end
+	end)
+end
+
+return RunManager
+]]></ProtectedString></Properties></Item></Item></Item></Item><Item class="StarterPlayer" referent="RBX0000001F"><Properties><string name="Name">StarterPlayer</string></Properties><Item class="StarterPlayerScripts" referent="RBX0000001E"><Properties><string name="Name">StarterPlayerScripts</string></Properties><Item class="Folder" referent="RBX0000001D"><Properties><string name="Name">Client</string></Properties><Item class="Folder" referent="RBX00000019"><Properties><string name="Name">Controllers</string></Properties><Item class="ModuleScript" referent="RBX00000016"><Properties><string name="Name">BaseController</string><ProtectedString name="Source"><![CDATA[--!strict
 -- BaseController: the client side of personal bases.
 --   * HOME button (asks the server to teleport you home).
 --   * A "YOUR BASE" marker that floats over your base and can be seen across the map.
@@ -1886,7 +2838,318 @@ function BaseController.GetBase(): Model?
 end
 
 return BaseController
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000011"><Properties><string name="Name">HudController</string><ProtectedString name="Source"><![CDATA[--!strict
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000017"><Properties><string name="Name">ElevatorController</string><ProtectedString name="Source"><![CDATA[--!strict
+-- ElevatorController: everything you see and feel around the elevator.
+--   * Boarding panel while you're inside the lobby elevator ("DEPARTS IN 12 · 3/8 RIDERS").
+--   * Ride: camera shake, flickering cab lights, a dimmed screen with a spinning floor counter.
+--   * Arrival: a floor reveal card (number + name + hint) and a red warning screen for danger floors.
+--   * Collapse timer in the top dial while you're on a floor.
+--   * ESCAPED! and FAILED result cards.
+--   * Every EXIT sign flickers (local only, so it costs the server nothing).
+
+local CollectionService = game:GetService("CollectionService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+
+local Config = require(ReplicatedStorage.Shared.Config)
+local Format = require(ReplicatedStorage.Shared.Format)
+local Remotes = require(ReplicatedStorage.Shared.Remotes)
+local Theme = require(script.Parent.Parent.UI.Theme)
+local HudController = require(script.Parent.HudController)
+
+local ElevatorController = {}
+
+local C = Theme.Colors
+local localPlayer = Players.LocalPlayer
+
+local gui: ScreenGui
+local boardPanel: Frame
+local boardLabel: TextLabel
+local dimmer: Frame
+local rideLabel: TextLabel
+local elevatorState: { [string]: any }? = nil
+local floorEndsAt: number? = nil
+local floorName = ""
+local floorDepth = 1
+local shaking = false
+
+--------------------------------------------------------------------------------
+-- UI building
+--------------------------------------------------------------------------------
+local function build()
+	gui = Theme.screenGui("ElevatorUI", 4)
+	gui.IgnoreGuiInset = true
+
+	dimmer = Theme.make("Frame", {
+		Name = "Dimmer",
+		BackgroundColor3 = Color3.new(0, 0, 0),
+		BackgroundTransparency = 1,
+		Size = UDim2.fromScale(1, 1),
+		Parent = gui,
+	})
+	rideLabel = Theme.label({
+		Font = Enum.Font.Arcade,
+		TextColor3 = C.Clover,
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.45),
+		Size = UDim2.fromScale(0.5, 0.15),
+		Text = "",
+		TextTransparency = 1,
+		Parent = gui,
+	})
+
+	boardPanel = Theme.panel({
+		Name = "BoardPanel",
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.fromScale(0.5, 0.11),
+		Size = UDim2.fromScale(0.34, 0.08),
+		Visible = false,
+		Parent = gui,
+	})
+	Theme.make("UISizeConstraint", { MinSize = Vector2.new(240, 44), MaxSize = Vector2.new(520, 72), Parent = boardPanel })
+	boardLabel = Theme.label({
+		Font = Theme.FontBold,
+		TextColor3 = C.Brass,
+		Position = UDim2.fromScale(0.04, 0.12),
+		Size = UDim2.fromScale(0.92, 0.76),
+		Text = "",
+		Parent = boardPanel,
+	})
+end
+
+-- A big centered card that pops in and fades out.
+local function card(title: string, subtitle: string?, color: Color3, seconds: number, small: string?)
+	local frame = Theme.make("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		BackgroundTransparency = 1,
+		Position = UDim2.fromScale(0.5, 0.36),
+		Size = UDim2.fromScale(0.8, 0.26),
+		Parent = gui,
+	})
+	local labels = {}
+	if small then
+		local l = Theme.label({
+			Font = Enum.Font.Arcade,
+			TextColor3 = C.White,
+			Position = UDim2.fromScale(0.3, 0),
+			Size = UDim2.fromScale(0.4, 0.2),
+			Text = small,
+			Parent = frame,
+		})
+		table.insert(labels, l)
+	end
+	local t = Theme.label({
+		Font = Theme.FontBold,
+		TextColor3 = color,
+		Position = UDim2.fromScale(0, 0.2),
+		Size = UDim2.fromScale(1, 0.5),
+		Text = title,
+		Parent = frame,
+	})
+	Theme.make("UIStroke", { Color = C.Night, Thickness = 4, Parent = t })
+	table.insert(labels, t)
+	if subtitle then
+		local s = Theme.label({
+			Font = Theme.FontMedium,
+			TextColor3 = C.White,
+			Position = UDim2.fromScale(0.08, 0.72),
+			Size = UDim2.fromScale(0.84, 0.24),
+			Text = subtitle,
+			Parent = frame,
+		})
+		Theme.make("UIStroke", { Color = C.Night, Thickness = 2, Parent = s })
+		table.insert(labels, s)
+	end
+	local scale = Theme.make("UIScale", { Scale = 0.3, Parent = frame })
+	TweenService:Create(scale, TweenInfo.new(0.45, Enum.EasingStyle.Back), { Scale = 1 }):Play()
+	task.delay(seconds, function()
+		for _, l in labels do
+			TweenService:Create(l, TweenInfo.new(0.4), { TextTransparency = 1 }):Play()
+			local stroke = l:FindFirstChildOfClass("UIStroke")
+			if stroke then
+				TweenService:Create(stroke, TweenInfo.new(0.4), { Transparency = 1 }):Play()
+			end
+		end
+		task.wait(0.45)
+		frame:Destroy()
+	end)
+end
+
+--------------------------------------------------------------------------------
+-- Ride effects
+--------------------------------------------------------------------------------
+local function flickerCabLights(seconds: number)
+	local lamps = CollectionService:GetTagged("CabLamp")
+	local deadline = os.clock() + seconds
+	task.spawn(function()
+		while os.clock() < deadline do
+			for _, lamp in lamps do
+				local light = lamp:FindFirstChildOfClass("PointLight")
+				if light then
+					light.Enabled = math.random() > 0.3
+				end
+			end
+			task.wait(0.05 + math.random() * 0.15)
+		end
+		for _, lamp in lamps do
+			local light = lamp:FindFirstChildOfClass("PointLight")
+			if light then
+				light.Enabled = true
+			end
+		end
+	end)
+end
+
+local function shakeCamera(seconds: number, strength: number)
+	shaking = true
+	local deadline = os.clock() + seconds
+	local conn: RBXScriptConnection
+	conn = RunService.RenderStepped:Connect(function()
+		local cam = workspace.CurrentCamera
+		if os.clock() > deadline or not shaking then
+			conn:Disconnect()
+			shaking = false
+			return
+		end
+		if cam then
+			local s = strength * (0.5 + math.random() * 0.5)
+			cam.CFrame *= CFrame.Angles(math.rad((math.random() - 0.5) * s), math.rad((math.random() - 0.5) * s), 0)
+		end
+	end)
+end
+
+local function playRide(duration: number)
+	boardPanel.Visible = false
+	TweenService:Create(dimmer, TweenInfo.new(0.6), { BackgroundTransparency = 0.35 }):Play()
+	rideLabel.TextTransparency = 0
+	flickerCabLights(duration)
+	shakeCamera(duration, 0.8)
+	Theme.play("Click", 0.2)
+	-- The floor counter spins through random numbers, then slows down.
+	task.spawn(function()
+		local start = os.clock()
+		while os.clock() - start < duration - 0.6 do
+			rideLabel.Text = ("FLOOR %02d"):format(math.random(1, 99))
+			local t = (os.clock() - start) / duration
+			task.wait(0.04 + t * 0.2)
+		end
+		rideLabel.Text = "FLOOR ??"
+	end)
+	task.delay(duration, function()
+		TweenService:Create(dimmer, TweenInfo.new(0.5), { BackgroundTransparency = 1 }):Play()
+		TweenService:Create(rideLabel, TweenInfo.new(0.5), { TextTransparency = 1 }):Play()
+	end)
+end
+
+local function warningFlash(text: string)
+	local tint = Theme.make("Frame", {
+		BackgroundColor3 = C.Danger,
+		BackgroundTransparency = 1,
+		Size = UDim2.fromScale(1, 1),
+		Parent = gui,
+	})
+	card("⚠ DANGER ⚠", text, C.Danger, 3)
+	task.spawn(function()
+		for _ = 1, 6 do
+			tint.BackgroundTransparency = 0.7
+			task.wait(0.25)
+			tint.BackgroundTransparency = 1
+			task.wait(0.25)
+		end
+		tint:Destroy()
+	end)
+end
+
+--------------------------------------------------------------------------------
+-- Events
+--------------------------------------------------------------------------------
+local function onElevatorState(payload: { [string]: any })
+	elevatorState = payload
+end
+
+local function onRunEvent(kind: string, data: { [string]: any })
+	if kind == "depart" then
+		playRide(data.Duration or Config.Elevator.RideTime)
+	elseif kind == "arrive" then
+		floorName = data.Name
+		floorDepth = data.Depth
+		floorEndsAt = data.EndsAt
+		card(data.Name, data.Hint, C.Brass, 3.5, ("FLOOR %d"):format(data.Depth))
+		if data.Warning then
+			task.delay(1.2, warningFlash, data.Warning)
+		end
+	elseif kind == "escaped" then
+		floorEndsAt = nil
+		HudController.SetDepth(nil)
+		card(
+			"ESCAPED!",
+			("+%s%s%s"):format(
+				Config.Currency.Symbol,
+				Format.Commas(data.Reward or 0),
+				if data.Place == 1 then "  ·  FIRST OUT!" else ""
+			),
+			C.Good,
+			2.4
+		)
+		Theme.play("LevelUp")
+		playRide(2.4)
+	elseif kind == "result" then
+		floorEndsAt = nil
+		HudController.SetDepth(nil)
+		if not data.Escaped then
+			card("YOU DIDN'T ESCAPE", data.Reason, C.Bad, 3)
+		end
+	end
+end
+
+local function update()
+	-- Collapse timer in the top dial
+	if floorEndsAt then
+		local left = (floorEndsAt :: number) - workspace:GetServerTimeNow()
+		HudController.SetDepth(("FLOOR %d · %s · %s"):format(floorDepth, floorName, Format.Duration(math.max(0, left))))
+	end
+
+	-- Boarding panel
+	local st = elevatorState
+	local riding = st ~= nil and table.find(st.Riders, localPlayer.UserId) ~= nil
+	if st and riding and (st.State == "Countdown" or st.State == "Closing") then
+		boardPanel.Visible = true
+		if st.State == "Closing" then
+			boardLabel.Text = "DOORS CLOSING…"
+		else
+			local left = math.max(0, math.ceil(st.DepartAt - workspace:GetServerTimeNow()))
+			boardLabel.Text = ("DEPARTS IN %d  ·  %d/%d RIDERS"):format(left, #st.Riders, st.Capacity)
+		end
+	else
+		boardPanel.Visible = false
+	end
+end
+
+local function flickerExitSigns()
+	while true do
+		task.wait(0.12)
+		for _, sign in CollectionService:GetTagged("ExitSign") do
+			local label = sign:FindFirstChildWhichIsA("SurfaceGui")
+			local text = label and label:FindFirstChildOfClass("TextLabel")
+			if text then
+				text.TextTransparency = if math.random() < 0.08 then 0.85 else 0
+			end
+		end
+	end
+end
+
+function ElevatorController.Init()
+	build();
+	(Remotes.Get("ElevatorState") :: RemoteEvent).OnClientEvent:Connect(onElevatorState);
+	(Remotes.Get("RunEvent") :: RemoteEvent).OnClientEvent:Connect(onRunEvent)
+	RunService.RenderStepped:Connect(update)
+	task.spawn(flickerExitSigns)
+end
+
+return ElevatorController
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000018"><Properties><string name="Name">HudController</string><ProtectedString name="Source"><![CDATA[--!strict
 -- HudController: Cash counter, the floor/depth dial (shown during runs from Phase 3),
 -- toast notifications, and the bottom action bar that other controllers add buttons to.
 
@@ -2130,7 +3393,7 @@ function HudController.Init()
 end
 
 return HudController
-]]></ProtectedString></Properties></Item></Item><Item class="LocalScript" referent="RBX00000013"><Properties><string name="Name">Main</string><ProtectedString name="Source"><![CDATA[--!strict
+]]></ProtectedString></Properties></Item></Item><Item class="LocalScript" referent="RBX0000001A"><Properties><string name="Name">Main</string><ProtectedString name="Source"><![CDATA[--!strict
 -- Client bootstrap: initializes controllers in order. HudController goes first because the
 -- others add buttons to its action bar and read its profile snapshot.
 
@@ -2139,7 +3402,8 @@ local Controllers = script.Parent:WaitForChild("Controllers")
 local ORDER = {
 	"HudController",
 	"BaseController",
-	-- Phase 2+: "ElevatorController", "FloorController", "CarryController", …
+	"ElevatorController",
+	-- Phase 3+: "FloorController", "CarryController", …
 }
 
 for _, name in ORDER do
@@ -2151,7 +3415,7 @@ for _, name in ORDER do
 		warn(("[Client] %s.Init failed: %s"):format(name, tostring(err)))
 	end
 end
-]]></ProtectedString></Properties></Item><Item class="Folder" referent="RBX00000015"><Properties><string name="Name">UI</string></Properties><Item class="ModuleScript" referent="RBX00000014"><Properties><string name="Name">Theme</string><ProtectedString name="Source"><![CDATA[--!strict
+]]></ProtectedString></Properties></Item><Item class="Folder" referent="RBX0000001C"><Properties><string name="Name">UI</string></Properties><Item class="ModuleScript" referent="RBX0000001B"><Properties><string name="Name">Theme</string><ProtectedString name="Source"><![CDATA[--!strict
 -- Theme: shared UI builders. Everything is Scale-based so layouts work on phones, tablets,
 -- PC and console. Buttons get hover/press feedback and a minimum tap size.
 

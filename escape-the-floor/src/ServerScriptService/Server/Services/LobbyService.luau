@@ -1,10 +1,9 @@
 --!strict
--- LobbyService: builds the central lobby (ground, round plaza, paths to every base, elevator
--- placeholder, clover emblem, spawn) and sets the lighting mood.
+-- LobbyService: builds the central lobby (ground, round plaza, paths to every base, clover emblems,
+-- lamps, spawn) and sets the lighting mood. The elevator itself is built by ElevatorService.
 --
 -- Want to build your own lobby by hand? Put a Model named "Lobby" in Workspace. This service
 -- will then leave the geometry alone and only set lighting.
--- The real elevator arrives in Phase 2. For now a closed "OUT OF ORDER" cab marks the spot.
 
 local Lighting = game:GetService("Lighting")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -98,70 +97,6 @@ local function setupLighting()
 		cc.Contrast = 0.06
 		cc.Parent = Lighting
 	end
-end
-
-local function buildElevatorPlaceholder(parent: Instance)
-	local model = Instance.new("Model")
-	model.Name = "ElevatorPlaceholder"
-	local size = Config.Lobby.ElevatorPlinthSize
-	local plinth = part({
-		Name = "Plinth",
-		Size = size,
-		CFrame = CFrame.new(0, size.Y / 2, 0),
-		Color = C.Brass,
-		Material = Enum.Material.Metal,
-		Parent = model,
-	})
-	model.PrimaryPart = plinth
-	-- Cab shell
-	local cab = part({
-		Name = "Cab",
-		Size = Vector3.new(14, 18, 14),
-		CFrame = CFrame.new(0, size.Y + 9, 0),
-		Color = C.Velvet,
-		Material = Enum.Material.Fabric,
-		Parent = model,
-	})
-	-- Brass door frame on all four sides (the lobby elevator is visible from every base)
-	for i = 0, 3 do
-		local face = CFrame.Angles(0, i * math.pi / 2, 0)
-		local frame = part({
-			Name = "DoorFrame",
-			Size = Vector3.new(9, 13, 0.6),
-			CFrame = CFrame.new(0, size.Y + 6.5, 0) * face * CFrame.new(0, 0, -7.2),
-			Color = C.Brass,
-			Material = Enum.Material.Metal,
-			Parent = model,
-		})
-		part({
-			Name = "Doors",
-			Size = Vector3.new(7.6, 11.8, 0.4),
-			CFrame = frame.CFrame * CFrame.new(0, -0.2, -0.2),
-			Color = Color3.fromRGB(60, 40, 30),
-			Material = Enum.Material.Wood,
-			Parent = model,
-		})
-		local dial = part({
-			Name = "Dial",
-			Size = Vector3.new(6, 3, 0.4),
-			CFrame = CFrame.new(0, size.Y + 15.5, 0) * face * CFrame.new(0, 0, -7.2),
-			Color = C.Night,
-			Material = Enum.Material.SmoothPlastic,
-			Parent = model,
-		})
-		LobbyService.Sign(dial, Enum.NormalId.Front, "▼ FLOOR ?", C.Clover)
-	end
-	local sign = part({
-		Name = "OutOfOrder",
-		Size = Vector3.new(10, 2.2, 0.3),
-		CFrame = cab.CFrame * CFrame.new(0, -3, -7.6),
-		Color = Color3.fromRGB(240, 220, 120),
-		Material = Enum.Material.SmoothPlastic,
-		CanCollide = false,
-		Parent = model,
-	})
-	LobbyService.Sign(sign, Enum.NormalId.Front, "OUT OF ORDER · OPENING SOON", C.Night)
-	model.Parent = parent
 end
 
 local function buildLobby()
@@ -264,7 +199,6 @@ local function buildLobby()
 	LobbyService.Sign(welcome, Enum.NormalId.Front, "ESCAPE THE FLOOR", C.Brass)
 	LobbyService.Sign(welcome, Enum.NormalId.Back, "ESCAPE THE FLOOR", C.Brass)
 
-	buildElevatorPlaceholder(lobby)
 	lobby.Parent = workspace
 end
 

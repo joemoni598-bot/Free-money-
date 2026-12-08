@@ -27,6 +27,9 @@ local BaseService = {}
 
 BaseService.BaseAssigned = Signal.new() -- (player, base)
 BaseService.BaseReleased = Signal.new() -- (player, base)
+-- Called (in order) when a player presses HOME, before they are teleported. RunManager uses this to
+-- count it as giving up on a floor.
+BaseService.GoHomeHooks = {} :: { (Player) -> () }
 
 local C = Config.Colors
 local B = Config.Base
@@ -472,6 +475,9 @@ function BaseService.Init()
 	end)
 
 	RemoteGuard.OnEvent("GoHome", function(player)
+		for _, hook in BaseService.GoHomeHooks do
+			hook(player)
+		end
 		if not BaseService.SendHome(player) then
 			RemoteGuard.Notify(player, "Can't go home right now.", "error")
 		end

@@ -40,6 +40,8 @@ Remotes.Definitions = {
 	Notify = { Kind = "Event", Direction = "ServerToClient" }, -- (text, kind)
 	BaseAssigned = { Kind = "Event", Direction = "ServerToClient" }, -- (baseModel, isFirstJoin)
 	CashCollected = { Kind = "Event", Direction = "ServerToClient" }, -- (amount, position)
+	ElevatorState = { Kind = "Event", Direction = "ServerToClient" }, -- (state table), to everyone
+	RunEvent = { Kind = "Event", Direction = "ServerToClient" }, -- (kind, data), to run members
 
 	-- Client → server intents ---------------------------------------------------
 	GoHome = {

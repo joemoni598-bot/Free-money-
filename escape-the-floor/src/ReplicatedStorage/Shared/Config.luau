@@ -81,6 +81,34 @@ Config.Base = {
 	CashPadCooldown = 1,
 }
 
+--------------------------------------------------------------------------------
+-- Elevator (Phase 2)
+--------------------------------------------------------------------------------
+Config.Elevator = {
+	Capacity = 8,
+	Countdown = 20, -- seconds once the first rider steps in
+	FastCountdown = 5, -- countdown drops to this once FastThreshold riders are aboard
+	FastThreshold = 4,
+	DoorTime = 1.2, -- seconds for the doors to slide
+	RideTime = 6, -- seconds of shaking and flickering before arrival
+	ReturnTime = 3, -- seconds before the lobby elevator accepts riders again
+	InteriorSize = Vector3.new(14, 14, 14),
+	DoorWidth = 8,
+	DoorHeight = 11,
+}
+
+--------------------------------------------------------------------------------
+-- Runs (Phase 2 uses one placeholder floor; Phase 3 adds the real floor catalog)
+--------------------------------------------------------------------------------
+Config.Run = {
+	FloorAltitude = 1500, -- floors are built high above the lobby, out of sight
+	SlotSpacing = 600, -- distance between simultaneous runs
+	MaxSlots = 8,
+	FallMargin = 40, -- falling this far below a floor counts as failing
+	EscapeBonusPerDepth = 50, -- Cash for escaping floor N = N × this
+	FirstOutBonus = 0.5, -- first player out gets +50%
+}
+
 Config.GamePasses = {
 	VIP = 0, -- fill in after creating the pass in Creator Hub
 }
