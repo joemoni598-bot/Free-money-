@@ -4,7 +4,7 @@
 
 local Config = {}
 
-Config.GameName = "MY LUCKY DAY"
+Config.GameName = "ESCAPE THE FLOOR"
 Config.MaxPlayers = 8 -- set the same value in Creator Hub → Places → Server Size
 
 --------------------------------------------------------------------------------
@@ -299,7 +299,7 @@ for _, name in ORDER do
 	end
 end
 
-print("[MY LUCKY DAY] server ready")
+print("[ESCAPE THE FLOOR] server ready")
 ]]></ProtectedString></Properties></Item><Item class="Folder" referent="RBX0000000D"><Properties><string name="Name">Services</string></Properties><Item class="ModuleScript" referent="RBX00000007"><Properties><string name="Name">BaseService</string><ProtectedString name="Source"><![CDATA[--!strict
 -- BaseService: personal bases.
 --   * Builds Config.Base.Count bases in a ring around the lobby, each with its door facing the elevator.
@@ -694,7 +694,7 @@ local function assign(player: Player, data: { [string]: any }, isNew: boolean)
 
 	RemoteGuard.FireClient("BaseAssigned", player, b.Model, isNew)
 	if isNew then
-		RemoteGuard.Notify(player, "Welcome to MY LUCKY DAY! This is your base.", "good")
+		RemoteGuard.Notify(player, "Welcome to ESCAPE THE FLOOR! This is your base.", "good")
 	end
 	BaseService.BaseAssigned:Fire(player, b)
 end
@@ -1369,7 +1369,7 @@ local function buildElevatorPlaceholder(parent: Instance)
 			Material = Enum.Material.SmoothPlastic,
 			Parent = model,
 		})
-		LobbyService.Sign(dial, Enum.NormalId.Front, "LUCKY ☘", C.Clover)
+		LobbyService.Sign(dial, Enum.NormalId.Front, "▼ FLOOR ?", C.Clover)
 	end
 	local sign = part({
 		Name = "OutOfOrder",
@@ -1481,8 +1481,8 @@ local function buildLobby()
 		CanCollide = false,
 		Parent = lobby,
 	})
-	LobbyService.Sign(welcome, Enum.NormalId.Front, "MY LUCKY DAY", C.Brass)
-	LobbyService.Sign(welcome, Enum.NormalId.Back, "MY LUCKY DAY", C.Brass)
+	LobbyService.Sign(welcome, Enum.NormalId.Front, "ESCAPE THE FLOOR", C.Brass)
+	LobbyService.Sign(welcome, Enum.NormalId.Back, "ESCAPE THE FLOOR", C.Brass)
 
 	buildElevatorPlaceholder(lobby)
 	lobby.Parent = workspace
@@ -1504,7 +1504,7 @@ return LobbyService
 ]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX0000000B"><Properties><string name="Name">PolicyGate</string><ProtectedString name="Source"><![CDATA[--!strict
 -- PolicyGate: caches PolicyService results per player.
 --
--- MY LUCKY DAY sells no random items for Robux (eggs are only ever earned by playing). This gate is still
+-- ESCAPE THE FLOOR sells no random items for Robux (eggs are only ever earned by playing). This gate is still
 -- wired in so that any future paid-random feature MUST check it, and so that features that depend on
 -- region rules (external links, social links, ads) have one place to ask.
 

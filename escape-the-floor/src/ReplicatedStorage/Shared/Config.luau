@@ -4,7 +4,7 @@
 
 local Config = {}
 
-Config.GameName = "MY LUCKY DAY"
+Config.GameName = "ESCAPE THE FLOOR"
 Config.MaxPlayers = 8 -- set the same value in Creator Hub → Places → Server Size
 
 --------------------------------------------------------------------------------

@@ -1,4 +1,4 @@
-# MY LUCKY DAY: Testing Plan
+# ESCAPE THE FLOOR: Testing Plan
 
 ## How we test every phase
 1. **Solo Play** (Studio → Test → Play): the basics work and the Output window has no red errors.
@@ -10,7 +10,7 @@
 ## Phase 1 checklist
 | # | Test | Expected |
 |---|---|---|
-| 1.1 | Press Play | Output shows `[MY LUCKY DAY] server ready`. You spawn at a base with your name on the sign. |
+| 1.1 | Press Play | Output shows `[ESCAPE THE FLOOR] server ready`. You spawn at a base with your name on the sign. |
 | 1.2 | Look around | Lobby plaza with the elevator plinth in the middle and 8 bases in a ring |
 | 1.3 | HUD | Cash shows `$100` top-right; there's a HOME button at the bottom; a green beam points to the Cash Pad on first join |
 | 1.4 | Walk to the plaza, press HOME | You're teleported to your base |

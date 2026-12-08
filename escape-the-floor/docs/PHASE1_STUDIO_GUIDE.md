@@ -6,14 +6,14 @@
 
 ## Step 1: Get the place file
 
-Download **`MyLuckyDay.rbxlx`**. I've sent it to you in chat, and it's also in the repo at
-`my-lucky-day/build/MyLuckyDay.rbxlx`. Save it somewhere easy, such as your Desktop.
+Download **`EscapeTheFloor.rbxlx`**. I've sent it to you in chat, and it's also in the repo at
+`escape-the-floor/build/EscapeTheFloor.rbxlx`. Save it somewhere easy, such as your Desktop.
 
 ## Step 2: Open it in Studio
 
 1. Open **Roblox Studio** and sign in.
 2. Top-left: **File → Open from File…** (on the start screen it may be the **Open** button).
-3. Pick `MyLuckyDay.rbxlx` and click **Open**.
+3. Pick `EscapeTheFloor.rbxlx` and click **Open**.
 4. Open these two windows if they aren't already showing:
    - **View tab → Explorer**
    - **View tab → Output** (this is where errors show up, so keep it open)
@@ -44,14 +44,14 @@ when the game starts.
 2. Wait about 3 seconds.
 
 **When it works, you should see:**
-- In **Output**: `[MY LUCKY DAY] server ready`. A warning like
+- In **Output**: `[ESCAPE THE FLOOR] server ready`. A warning like
   `Studio API access is off; running without saving` is fine for now.
 - You're standing **inside your own base**, which has:
   - a white marble floor with glass walls
   - **8 round display pads** with green rims
   - **2 glass-dome incubators** and an **Egg Shelf** at the back
   - a **green glowing Cash Pad** near the door, with a green beam pointing to it
-  - a toast at the top: *"Welcome to MY LUCKY DAY! This is your base."*
+  - a toast at the top: *"Welcome to ESCAPE THE FLOOR! This is your base."*
 - Walk out of the door: above it is a sign with **YOUR NAME'S BASE**, and a floating
   **"YOUR BASE ▼"** marker.
 - In the middle of the map is a round marble plaza with lamps, clover emblems and a brass **elevator**
@@ -78,7 +78,7 @@ Work through the table in [TESTING.md](TESTING.md#phase-1-checklist). The main o
 ## Step 5: Turn on saving (do this once)
 
 DataStores only work in a **published** game:
-1. **File → Publish to Roblox…** → **Create new game** → name it **MY LUCKY DAY** → **Create**.
+1. **File → Publish to Roblox…** → **Create new game** → name it **ESCAPE THE FLOOR** → **Create**.
 2. **Home tab → Game Settings → Security** → turn on **Enable Studio Access to API Services** → **Save**.
 3. Press Play, collect some Cash, then **Stop**. Press Play again: your Cash is still there. ✅
 4. Set the server size to 8, because there are 8 bases:
@@ -100,7 +100,7 @@ Send me one of these:
 2. In **Explorer**, hover over **ReplicatedStorage** → click **+** → **Folder** → rename it `Shared`
    (click the folder, press F2).
 3. Inside `Shared`, click **+** → **ModuleScript** four times. Name them `Config`, `Format`, `Remotes` and `Signal`.
-   Double-click each one and replace all of its text with the matching file from `my-lucky-day/src/ReplicatedStorage/Shared/`.
+   Double-click each one and replace all of its text with the matching file from `escape-the-floor/src/ReplicatedStorage/Shared/`.
 4. **ServerScriptService** → **+ Folder** `Server`. Inside it:
    - **+ Script** named `Main`. Paste in `Main.server.luau`.
    - **+ Folder** `Services`, with **ModuleScripts** `BaseService`, `DataService`, `EconomyService`,

@@ -1,4 +1,4 @@
-# MY LUCKY DAY: System Architecture
+# ESCAPE THE FLOOR: System Architecture
 
 ## Principles
 
@@ -13,9 +13,9 @@
 ## Folder structure (Rojo → Studio)
 
 ```
-my-lucky-day/
+escape-the-floor/
 ├── default.project.json
-├── tools/build_place.py              builds build/MyLuckyDay.rbxlx (no Rojo needed)
+├── tools/build_place.py              builds build/EscapeTheFloor.rbxlx (no Rojo needed)
 └── src/
     ├── ReplicatedStorage/Shared/
     │   ├── Config.luau               game-wide tunables (server size, timers, base layout, colors)

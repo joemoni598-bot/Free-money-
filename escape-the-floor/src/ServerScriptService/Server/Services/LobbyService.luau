@@ -149,7 +149,7 @@ local function buildElevatorPlaceholder(parent: Instance)
 			Material = Enum.Material.SmoothPlastic,
 			Parent = model,
 		})
-		LobbyService.Sign(dial, Enum.NormalId.Front, "LUCKY ☘", C.Clover)
+		LobbyService.Sign(dial, Enum.NormalId.Front, "▼ FLOOR ?", C.Clover)
 	end
 	local sign = part({
 		Name = "OutOfOrder",
@@ -261,8 +261,8 @@ local function buildLobby()
 		CanCollide = false,
 		Parent = lobby,
 	})
-	LobbyService.Sign(welcome, Enum.NormalId.Front, "MY LUCKY DAY", C.Brass)
-	LobbyService.Sign(welcome, Enum.NormalId.Back, "MY LUCKY DAY", C.Brass)
+	LobbyService.Sign(welcome, Enum.NormalId.Front, "ESCAPE THE FLOOR", C.Brass)
+	LobbyService.Sign(welcome, Enum.NormalId.Back, "ESCAPE THE FLOOR", C.Brass)
 
 	buildElevatorPlaceholder(lobby)
 	lobby.Parent = workspace

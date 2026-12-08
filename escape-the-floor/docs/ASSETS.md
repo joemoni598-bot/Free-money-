@@ -1,4 +1,4 @@
-# MY LUCKY DAY: Asset List
+# ESCAPE THE FLOOR: Asset List
 
 Every asset starts as a placeholder built by code, so the game is playable from day one.
 Replace each placeholder with real art as it's made. Content is data-driven, so swapping an asset doesn't touch any logic.
@@ -9,7 +9,7 @@ Replace each placeholder with real art as it's made. Content is data-driven, so 
 | Lobby plaza, clover fountain, signage | 1 | Art Deco and clover-green identity |
 | Base shell L1–L10 | 1 / 7 | One model per level (concrete → marble showroom) |
 | Display pad, incubator, Egg Shelf, Cash Pad, upgrade terminal | 1 | |
-| Lobby Elevator (cab, 2 doors, LUCKY dial, interior lights) | 2 | The signature asset: spend the most time on it |
+| Lobby Elevator (cab, 2 doors, floor dial, interior lights) | 2 | The signature asset: spend the most time on it |
 | Exit Lift | 3 | A smaller version of the Elevator |
 | Floor kits ×12 at launch | 3 / 9 | Lava, Ice, Forest, Lab, Temple, Vault, Shadow, Celestial… |
 | Eggs ×7 | 4 | Readable from 50 studs away; one glowing material each |

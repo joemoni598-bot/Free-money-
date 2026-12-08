@@ -1,4 +1,4 @@
-# MY LUCKY DAY
+# ESCAPE THE FLOOR
 
 A Roblox elevator-escape, egg-hunting and creature-collecting game with base stealing.
 
@@ -12,6 +12,6 @@ A Roblox elevator-escape, egg-hunting and creature-collecting game with base ste
 
 ## Building the place file
 ```
-python3 tools/build_place.py      # writes build/MyLuckyDay.rbxlx
+python3 tools/build_place.py      # writes build/EscapeTheFloor.rbxlx
 ```
 If you'd rather sync live from an editor, the project also works with Rojo (`default.project.json`).

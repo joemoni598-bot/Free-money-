@@ -1,4 +1,4 @@
-# MY LUCKY DAY: Policy Check
+# ESCAPE THE FLOOR: Policy Check
 
 Reviewed December 2026 against Roblox's Community Standards and its rules on paid random items.
 Re-check the live pages before launch.
@@ -11,7 +11,7 @@ Re-check the live pages before launch.
 | Stealing creatures | ✅ with limits | Steal mechanics are common on Roblox. The limits in GDD §12 mean nobody loses their whole collection. |
 | PvP combat | ✅ | Cartoon knockouts (bonks, knockback). No gore, no realistic weapons. |
 | Cosmetic monetization | ✅ | Everything sold is shown before purchase and isn't random. |
-| Casino or gambling theme | ❌ removed | The scratched casino design was dropped. "Lucky" is a clover and elevator theme here, with no betting imagery. |
+| Casino or gambling theme | ❌ removed | The scratched casino design was dropped. The game is named Escape the Floor and has no betting imagery. |
 | Selling Cash for Robux | ⚠️ not planned | If you ever add it, Cash must never be able to buy random items. It can't today, because eggs are never sold. |
 
 Before launch, fill in the **Maturity & Compliance questionnaire** in Creator Hub. Answer it for "mild cartoon

@@ -1,7 +1,7 @@
 --!strict
 -- PolicyGate: caches PolicyService results per player.
 --
--- MY LUCKY DAY sells no random items for Robux (eggs are only ever earned by playing). This gate is still
+-- ESCAPE THE FLOOR sells no random items for Robux (eggs are only ever earned by playing). This gate is still
 -- wired in so that any future paid-random feature MUST check it, and so that features that depend on
 -- region rules (external links, social links, ads) have one place to ask.
 

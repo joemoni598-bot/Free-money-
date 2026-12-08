@@ -1,4 +1,4 @@
-# MY LUCKY DAY: Game Design Document
+# ESCAPE THE FLOOR: Game Design Document
 
 **Genre:** multiplayer elevator escape, egg hunting, creature collecting, base defense and stealing
 **Platform:** Roblox (mobile first, plus PC and console) · **Server size:** 8 players · **Session target:** 20–40 min
@@ -61,7 +61,7 @@ Run depth: a run starts at **Depth 1**. Each Go Deeper adds +1 depth. Depth sets
 - **Recovery:** a player who leaves the game or falls out of the map is handled by the server. The run continues for everyone else.
 - **Customization (cosmetic):** interior skins, floor-counter styles and door chimes.
 
-**Identity:** a brass-and-velvet Art Deco cab with a glowing green "LUCKY" dial, and a clover etched into the doors. It's recognizable from a thumbnail.
+**Identity:** a brass-and-velvet Art Deco cab with a glowing green floor dial that spins to "?", and an "EXIT" sign that flickers above the doors. It's recognizable from a thumbnail.
 
 ## 5. Floors
 
@@ -143,7 +143,7 @@ Example pool, Forest Egg (starting balance):
 
 The launch roster has **35 original creatures**, 5 per egg. Each has a name, a model, idle and interaction animations, income, an origin egg and a description for the Index.
 
-Examples: Moss Blob, Toastie (a lava slime shaped like toast), Frostbit, Grumblecap, Lucky Ducky, Gloomwing, Starwhale.
+Examples: Moss Blob, Toastie (a lava slime shaped like toast), Frostbit, Grumblecap, Puddle Ducky, Gloomwing, Starwhale.
 
 ## 10. Mutations
 

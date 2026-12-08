@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build build/MyLuckyDay.rbxlx from src/ without needing Rojo.
+"""Build build/EscapeTheFloor.rbxlx from src/ without needing Rojo.
 
 Mirrors default.project.json:
   src/ReplicatedStorage/Shared                     -> ReplicatedStorage.Shared
@@ -11,7 +11,7 @@ File rules (same as Rojo):
   folders       -> Folder
 
 Usage:  python3 tools/build_place.py
-Then in Roblox Studio: File > Open from File... > build/MyLuckyDay.rbxlx
+Then in Roblox Studio: File > Open from File... > build/EscapeTheFloor.rbxlx
 """
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ from xml.sax.saxutils import escape
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SRC = ROOT / "src"
-OUT = ROOT / "build" / "MyLuckyDay.rbxlx"
+OUT = ROOT / "build" / "EscapeTheFloor.rbxlx"
 
 _ref = itertools.count()
 

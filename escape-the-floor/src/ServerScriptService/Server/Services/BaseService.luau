@@ -392,7 +392,7 @@ local function assign(player: Player, data: { [string]: any }, isNew: boolean)
 
 	RemoteGuard.FireClient("BaseAssigned", player, b.Model, isNew)
 	if isNew then
-		RemoteGuard.Notify(player, "Welcome to MY LUCKY DAY! This is your base.", "good")
+		RemoteGuard.Notify(player, "Welcome to ESCAPE THE FLOOR! This is your base.", "good")
 	end
 	BaseService.BaseAssigned:Fire(player, b)
 end

@@ -35,4 +35,4 @@ for _, name in ORDER do
 	end
 end
 
-print("[MY LUCKY DAY] server ready")
+print("[ESCAPE THE FLOOR] server ready")
