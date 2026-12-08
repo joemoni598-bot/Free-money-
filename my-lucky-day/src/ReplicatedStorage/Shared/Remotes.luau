@@ -61,11 +61,34 @@ Remotes.Definitions = {
 		Rate = { Capacity = 3, PerSecond = 1 },
 	},
 
+	-- Get Rich ------------------------------------------------------------------
+	BuyGenerator = {
+		Kind = "Event",
+		Direction = "ClientToServer",
+		Args = { { Type = "string", Max = 32 } }, -- generator id (checked against Config on the server)
+		Rate = { Capacity = 10, PerSecond = 6 },
+	},
+	GoPlatinum = {
+		Kind = "Event",
+		Direction = "ClientToServer",
+		Args = {},
+		Rate = { Capacity = 2, PerSecond = 0.2 },
+	},
+	RichShout = {
+		Kind = "Event",
+		Direction = "ClientToServer",
+		Args = {},
+		Rate = { Capacity = 2, PerSecond = 0.25 },
+	},
+	RichShoutBroadcast = { Kind = "Event", Direction = "ServerToClient" }, -- (player)
+	RichBurst = { Kind = "Event", Direction = "ServerToClient" }, -- (kind, amount)
+	CoinCollected = { Kind = "Event", Direction = "ServerToClient" }, -- (position, value)
+
 	GetLeaderboard = {
 		Kind = "Function",
 		Direction = "ClientToServer",
-		Args = { { Type = "string", OneOf = { "global", "weekly", "friends", "level" } } },
-		Rate = { Capacity = 4, PerSecond = 0.5 },
+		Args = { { Type = "string", OneOf = { "global", "weekly", "friends", "level", "rich" } } },
+		Rate = { Capacity = 8, PerSecond = 1 },
 	},
 	GetProfile = {
 		Kind = "Function",

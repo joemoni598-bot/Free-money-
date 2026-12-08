@@ -20,6 +20,9 @@ ProgressionService.LeveledUp = Signal.new() -- (player, newLevel)
 
 local vipCache: { [Player]: boolean } = {}
 
+-- Other services add fields to the client snapshot here: fn(player, data, snapshot).
+ProgressionService.SnapshotExtenders = {} :: { (Player, { [string]: any }, { [string]: any }) -> () }
+
 function ProgressionService.TitleFor(level: number): string
 	local title = Config.Progression.Titles[1].Title
 	for _, entry in Config.Progression.Titles do
@@ -51,7 +54,7 @@ function ProgressionService.Snapshot(player: Player): { [string]: any }?
 	if not data then
 		return nil
 	end
-	return {
+	local snapshot = {
 		Glow = data.Glow,
 		Xp = data.Xp,
 		Level = data.Level,
@@ -60,6 +63,10 @@ function ProgressionService.Snapshot(player: Player): { [string]: any }?
 		IsVip = ProgressionService.IsVip(player),
 		Stats = table.clone(data.Stats),
 	}
+	for _, extend in ProgressionService.SnapshotExtenders do
+		extend(player, data, snapshot)
+	end
+	return snapshot
 end
 
 local function ensureLeaderstats(player: Player): Folder
@@ -97,6 +104,7 @@ function ProgressionService.AddGlow(player: Player, amount: number, fromPlay: bo
 	local bonus = if fromPlay and ProgressionService.IsVip(player) then Config.Progression.VipGlowBonus else 0
 	local gained = math.floor(amount * (1 + bonus))
 	data.Glow = math.min(Config.Currency.MaxAmount, data.Glow + gained)
+	data.TotalEarned = math.min(Config.Currency.MaxAmount, (data.TotalEarned or 0) + gained)
 	DataService.MarkChanged(player)
 	return gained
 end

@@ -194,7 +194,7 @@ local function buildPlaceholderLounge()
 	local welcome = part({
 		Name = "WelcomeSign",
 		Size = Vector3.new(30, 6, 0.5),
-		CFrame = CFrame.new(0, 14, -20) * CFrame.Angles(0, math.pi, 0),
+		CFrame = CFrame.new(0, 20, -28) * CFrame.Angles(0, math.pi, 0),
 		Color = C.Void,
 	})
 	welcome.Parent = folder
@@ -218,7 +218,17 @@ local function buildPlaceholderLounge()
 	allTime:SetAttribute("Kind", "global")
 	allTime.Parent = folder
 
+	local richest = part({
+		Name = "RichestBoard",
+		Size = Vector3.new(12, 13, 0.5),
+		CFrame = CFrame.new(0, 7.5, -28) * CFrame.Angles(0, math.pi, 0),
+		Color = C.Void,
+	})
+	richest:SetAttribute("Kind", "rich")
+	richest.Parent = folder
+
 	folder.Parent = workspace
+	CollectionService:AddTag(richest, "LeaderboardBoard")
 	CollectionService:AddTag(weekly, "LeaderboardBoard")
 	CollectionService:AddTag(allTime, "LeaderboardBoard")
 end

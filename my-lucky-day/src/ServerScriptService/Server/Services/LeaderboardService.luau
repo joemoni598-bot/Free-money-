@@ -8,7 +8,7 @@
 --   reads the cache, so spamming the remote can't run up the request budget.
 -- * "Friends" filters the global top list to the requester's friends, plus themselves.
 -- * Physical boards: any BasePart tagged "LeaderboardBoard" with a string attribute
---   Kind = "global" | "weekly" | "level" gets a live SurfaceGui.
+--   Kind = "global" | "weekly" | "level" | "rich" gets a live SurfaceGui.
 
 local CollectionService = game:GetService("CollectionService")
 local DataStoreService = game:GetService("DataStoreService")
@@ -28,9 +28,10 @@ local BOARD_TAG = "LeaderboardBoard"
 local FLUSH_SECONDS = 30
 
 local stores: { [string]: OrderedDataStore } = {}
-local cache: { [string]: { Entry } } = { global = {}, weekly = {}, level = {} }
+local cache: { [string]: { Entry } } = { global = {}, weekly = {}, level = {}, rich = {} }
 local pendingScores: { [number]: number } = {} -- userId -> best this flush window
 local pendingLevels: { [number]: number } = {}
+local pendingRich: { [number]: number } = {}
 local nameCache: { [number]: string } = {}
 local friendCache: { [Player]: { [number]: boolean } } = {}
 local available = true
@@ -48,6 +49,7 @@ local function getStore(kind: string): OrderedDataStore?
 	local name = if kind == "global"
 		then Config.Leaderboards.GlobalStore
 		elseif kind == "weekly" then Config.Leaderboards.WeeklyStorePrefix .. LeaderboardService.WeekKey()
+		elseif kind == "rich" then Config.Leaderboards.RichStore
 		else Config.Leaderboards.LevelStore
 	local existing = stores[name]
 	if existing then
@@ -95,8 +97,11 @@ local function writeBest(kind: string, userId: number, value: number)
 end
 
 local function flush()
-	local scores, levels = pendingScores, pendingLevels
-	pendingScores, pendingLevels = {}, {}
+	local scores, levels, rich = pendingScores, pendingLevels, pendingRich
+	pendingScores, pendingLevels, pendingRich = {}, {}, {}
+	for userId, earned in rich do
+		writeBest("rich", userId, earned)
+	end
 	for userId, score in scores do
 		writeBest("global", userId, score)
 		writeBest("weekly", userId, score)
@@ -133,6 +138,7 @@ local BOARD_TITLES = {
 	global = "REEL RUSH · ALL-TIME",
 	weekly = "REEL RUSH · THIS WEEK",
 	level = "TOP REPUTATION",
+	rich = "RICHEST IN THE LOUNGE ✦",
 }
 
 local function renderBoard(part: BasePart)
@@ -263,14 +269,18 @@ function LeaderboardService.Init()
 
 	DataService.ProfileChanged:Connect(function(player: Player, data)
 		pendingLevels[player.UserId] = data.Level
+		pendingRich[player.UserId] = math.floor(data.TotalEarned or 0)
 	end)
 
 	Players.PlayerRemoving:Connect(function(player)
 		friendCache[player] = nil
 		local uid = player.UserId
-		local score, level = pendingScores[uid], pendingLevels[uid]
-		pendingScores[uid], pendingLevels[uid] = nil, nil
+		local score, level, earned = pendingScores[uid], pendingLevels[uid], pendingRich[uid]
+		pendingScores[uid], pendingLevels[uid], pendingRich[uid] = nil, nil, nil
 		task.spawn(function()
+			if earned then
+				writeBest("rich", uid, earned)
+			end
 			if score then
 				writeBest("global", uid, score)
 				writeBest("weekly", uid, score)
@@ -296,7 +306,7 @@ function LeaderboardService.Init()
 
 	task.spawn(function()
 		while true do
-			for _, kind in { "global", "weekly", "level" } do
+			for _, kind in { "global", "weekly", "level", "rich" } do
 				refresh(kind)
 			end
 			renderAllBoards()

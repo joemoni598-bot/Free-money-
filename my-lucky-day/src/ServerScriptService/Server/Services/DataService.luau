@@ -43,6 +43,11 @@ local DEFAULT_DATA = {
 	Daily = { Day = 0, Streak = 0, Challenges = {} },
 	ProcessedReceipts = {}, -- [purchaseId] = unixTime (for idempotent ProcessReceipt)
 	FirstJoin = 0,
+	-- Get Rich
+	TotalEarned = 0, -- lifetime Glow earned (never decreases; used for milestones and the Richest board)
+	Generators = {}, -- [generatorId] = count owned
+	Rebirths = 0,
+	Milestones = {}, -- [amountAsString] = true
 }
 
 type Profile = {
@@ -246,12 +251,6 @@ function DataService.Init()
 		end
 	end
 
-	Players.PlayerAdded:Connect(onPlayerAdded)
-	Players.PlayerRemoving:Connect(onPlayerRemoving)
-	for _, player in Players:GetPlayers() do
-		task.spawn(onPlayerAdded, player)
-	end
-
 	task.spawn(function()
 		while true do
 			task.wait(Config.Data.AutosaveSeconds)
@@ -275,6 +274,15 @@ function DataService.Init()
 			task.wait(0.1)
 		end
 	end)
+end
+
+-- Called after every service's Init, so no ProfileLoaded fires before listeners connect.
+function DataService.Start()
+	Players.PlayerAdded:Connect(onPlayerAdded)
+	Players.PlayerRemoving:Connect(onPlayerRemoving)
+	for _, player in Players:GetPlayers() do
+		task.spawn(onPlayerAdded, player)
+	end
 end
 
 return DataService

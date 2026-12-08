@@ -134,6 +134,53 @@ function Theme.button(props: { [string]: any }, onClick: () -> ()): TextButton
 	return btn
 end
 
+-- A centered modal panel with a title and close button. Returns (gui, panel, content).
+-- `content` is the area below the title for the caller to fill.
+function Theme.modal(name: string, title: string, aspect: number?): (ScreenGui, Frame, Frame)
+	local gui = Theme.screenGui(name, 5)
+	gui.Enabled = false
+	local panel = Theme.panel({
+		Name = "Panel",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromScale(0.62, 0.78),
+		Parent = gui,
+	})
+	Theme.make("UIAspectRatioConstraint", { AspectRatio = aspect or 1.25, Parent = panel })
+	Theme.make("UISizeConstraint", { MaxSize = Vector2.new(900, 720), Parent = panel })
+	local titleLabel = Theme.label({
+		Name = "Title",
+		Font = Theme.FontBold,
+		TextColor3 = Theme.Colors.Gold,
+		Position = UDim2.fromScale(0.05, 0.02),
+		Size = UDim2.fromScale(0.75, 0.1),
+		TextXAlignment = Enum.TextXAlignment.Left,
+		Text = title,
+		Parent = panel,
+	})
+	Theme.textMax(40).Parent = titleLabel
+	local close = Theme.button({
+		Name = "Close",
+		Text = "✕",
+		Accent = Theme.Colors.Bad,
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.fromScale(0.97, 0.025),
+		Size = UDim2.fromScale(0.09, 0.09),
+		Parent = panel,
+	}, function()
+		gui.Enabled = false
+	end)
+	Theme.make("UIAspectRatioConstraint", { AspectRatio = 1, Parent = close })
+	local content = Theme.make("Frame", {
+		Name = "Content",
+		BackgroundTransparency = 1,
+		Position = UDim2.fromScale(0.04, 0.14),
+		Size = UDim2.fromScale(0.92, 0.83),
+		Parent = panel,
+	})
+	return gui, panel, content
+end
+
 -- Plays a short UI sound. Swap the asset IDs for your own uploaded sounds.
 local soundCache: { [string]: Sound } = {}
 Theme.Sounds = {

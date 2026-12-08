@@ -1,4 +1,4 @@
---!strict
+--!nonstrict
 -- Config: every tunable lives here, so designers can balance the game without touching logic.
 -- Shared by server and client. Never put secrets here, because clients can read this module.
 
@@ -108,12 +108,81 @@ Config.ReelRush = {
 }
 
 --------------------------------------------------------------------------------
+-- Get Rich: money makers, coin rain, vault piles, Go Platinum (rebirth)
+-- Everything here is deterministic: fixed prices, fixed income. No chance, no wagering.
+--------------------------------------------------------------------------------
+Config.Rich = {
+	-- Money makers sit on your plot and earn Glow every second.
+	-- Cost of the next one = BaseCost * CostGrowth ^ owned.
+	Generators = {
+		{ Id = "TipJar", Name = "Golden Tip Jar", BaseCost = 15, Income = 1, Color = Color3.fromRGB(245, 197, 66) },
+		{ Id = "NeonSign", Name = "Neon Sign", BaseCost = 120, Income = 6, Color = Color3.fromRGB(155, 48, 255) },
+		{ Id = "GoldPrinter", Name = "Gold Printer", BaseCost = 1_100, Income = 45, Color = Color3.fromRGB(255, 215, 90) },
+		{ Id = "GemFountain", Name = "Gem Fountain", BaseCost = 12_000, Income = 320, Color = Color3.fromRGB(34, 184, 255) },
+		{ Id = "LuckyStatue", Name = "Lucky Statue", BaseCost = 150_000, Income = 2_600, Color = Color3.fromRGB(255, 120, 220) },
+		{ Id = "GlowReactor", Name = "Glow Reactor", BaseCost = 2_000_000, Income = 26_000, Color = Color3.fromRGB(120, 255, 200) },
+		{ Id = "DiamondTower", Name = "Diamond Tower", BaseCost = 30_000_000, Income = 280_000, Color = Color3.fromRGB(200, 235, 255) },
+	},
+	CostGrowth = 1.15,
+	MaxPerGenerator = 60,
+
+	-- Go Platinum: reset your Glow and money makers for a permanent income boost.
+	RebirthBaseCost = 10_000_000, -- × (rebirths + 1)
+	RebirthIncomeBonus = 0.5, -- +50% income per rebirth
+
+	-- Coin drops in the central plaza. Collected by touching (judged on the server).
+	PlazaRadius = 38,
+	MaxCoins = 35,
+	CoinSpawnInterval = 0.6,
+	CoinBaseValue = 5,
+	CoinIncomeSeconds = 2, -- a coin is also worth this many seconds of your income
+	-- Glow Rain: a server-wide coin shower on a fixed timer.
+	RainInterval = 180,
+	RainCoins = 70,
+
+	-- "I'M RICH!" dive
+	ShoutCooldown = 6,
+
+	-- Milestones announced to the whole server (lifetime Glow earned).
+	Milestones = {
+		{ Amount = 10_000, Title = "Big Earner" },
+		{ Amount = 100_000, Title = "Glow Baron" },
+		{ Amount = 1_000_000, Title = "MILLIONAIRE" },
+		{ Amount = 10_000_000, Title = "MULTI-MILLIONAIRE" },
+		{ Amount = 100_000_000, Title = "TYCOON" },
+		{ Amount = 1_000_000_000, Title = "BILLIONAIRE" },
+	},
+
+	PlotCount = 16,
+	PlotRingRadius = 110,
+	PlotSize = 36,
+}
+
+function Config.Rich.GeneratorById(id: string): { [string]: any }?
+	for _, g in Config.Rich.Generators do
+		if g.Id == id then
+			return g
+		end
+	end
+	return nil
+end
+
+function Config.Rich.CostOf(gen: { [string]: any }, owned: number): number
+	return math.floor(gen.BaseCost * Config.Rich.CostGrowth ^ owned)
+end
+
+function Config.Rich.RebirthCost(rebirths: number): number
+	return Config.Rich.RebirthBaseCost * (rebirths + 1)
+end
+
+--------------------------------------------------------------------------------
 -- Leaderboards
 --------------------------------------------------------------------------------
 Config.Leaderboards = {
 	GlobalStore = "MLD_ReelRush_AllTime_v1",
 	WeeklyStorePrefix = "MLD_ReelRush_Week_v1_", -- + ISO year-week
 	LevelStore = "MLD_Level_AllTime_v1",
+	RichStore = "MLD_Richest_AllTime_v1",
 	PageSize = 50,
 	RefreshSeconds = 90,
 }

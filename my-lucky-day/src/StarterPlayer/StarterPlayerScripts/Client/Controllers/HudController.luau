@@ -6,9 +6,14 @@ local TweenService = game:GetService("TweenService")
 
 local Config = require(ReplicatedStorage.Shared.Config)
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
+local Signal = require(ReplicatedStorage.Shared.Signal)
 local Theme = require(script.Parent.Parent.UI.Theme)
 
 local HudController = {}
+
+-- Latest server snapshot, readable by other controllers (Shop, etc.).
+HudController.Snapshot = nil :: { [string]: any }?
+HudController.Changed = Signal.new() -- (snapshot)
 
 local C = Theme.Colors
 local gui: ScreenGui
@@ -17,6 +22,8 @@ local titleLabel: TextLabel
 local xpFill: Frame
 local xpText: TextLabel
 local glowLabel: TextLabel
+local incomeLabel: TextLabel
+local buttonBar: Frame
 local toastHolder: Frame
 local lastGlow: number? = nil
 
@@ -28,6 +35,20 @@ local function formatNumber(n: number): string
 	end
 	return formatted
 end
+
+function HudController.Abbreviate(n: number): string
+	local units = { "", "K", "M", "B", "T" }
+	local i = 1
+	while n >= 1000 and i < #units do
+		n /= 1000
+		i += 1
+	end
+	if i == 1 then
+		return formatNumber(n)
+	end
+	return (if n < 10 then "%.2f" elseif n < 100 then "%.1f" else "%.0f"):format(n) .. units[i]
+end
+HudController.Format = formatNumber
 
 local function build()
 	gui = Theme.screenGui("HUD", 1)
@@ -108,6 +129,37 @@ local function build()
 		Parent = pill,
 	})
 
+	incomeLabel = Theme.label({
+		Name = "Income",
+		AnchorPoint = Vector2.new(1, 0),
+		Font = Theme.FontBold,
+		TextColor3 = C.Good,
+		Position = UDim2.new(0.99, 0, 0.085, 0),
+		Size = UDim2.fromScale(0.16, 0.035),
+		Text = "+0 / sec",
+		Parent = gui,
+	})
+	Theme.textMax(22).Parent = incomeLabel
+
+	-- Bottom-center action bar. Other controllers add buttons with HudController.AddButton.
+	buttonBar = Theme.make("Frame", {
+		Name = "ActionBar",
+		AnchorPoint = Vector2.new(0.5, 1),
+		BackgroundTransparency = 1,
+		Position = UDim2.fromScale(0.5, 0.97),
+		Size = UDim2.fromScale(0.6, 0.09),
+		Parent = gui,
+	}, {
+		Theme.make("UIListLayout", {
+			FillDirection = Enum.FillDirection.Horizontal,
+			HorizontalAlignment = Enum.HorizontalAlignment.Center,
+			VerticalAlignment = Enum.VerticalAlignment.Center,
+			Padding = UDim.new(0.015, 0),
+			SortOrder = Enum.SortOrder.LayoutOrder,
+		}),
+		Theme.make("UISizeConstraint", { MinSize = Vector2.new(300, 52), MaxSize = Vector2.new(760, 84) }),
+	})
+
 	-- Toasts (top-center)
 	toastHolder = Theme.make("Frame", {
 		Name = "Toasts",
@@ -129,8 +181,11 @@ local function apply(snapshot: { [string]: any }?)
 	if not snapshot then
 		return
 	end
+	HudController.Snapshot = snapshot
+	HudController.Changed:Fire(snapshot)
+	incomeLabel.Text = ("+%s %s / sec"):format(Config.Currency.Symbol, HudController.Abbreviate(snapshot.Income or 0))
 	levelLabel.Text = tostring(snapshot.Level)
-	titleLabel.Text = (if snapshot.IsVip then "♛ " else "") .. snapshot.Title
+	titleLabel.Text = (if snapshot.IsVip then "♛ " else "") .. (snapshot.RichTitle or snapshot.Title)
 	local pct = math.clamp(snapshot.Xp / math.max(1, snapshot.XpToNext), 0, 1)
 	TweenService:Create(xpFill, TweenInfo.new(0.4, Enum.EasingStyle.Quart), { Size = UDim2.fromScale(pct, 1) }):Play()
 	xpText.Text = ("%s / %s XP"):format(formatNumber(snapshot.Xp), formatNumber(snapshot.XpToNext))
@@ -142,7 +197,7 @@ local function apply(snapshot: { [string]: any }?)
 		local value = Instance.new("NumberValue")
 		value.Value = from
 		value.Changed:Connect(function(v)
-			glowLabel.Text = Config.Currency.Symbol .. " " .. formatNumber(v)
+			glowLabel.Text = Config.Currency.Symbol .. " " .. HudController.Abbreviate(v)
 		end)
 		local tween = TweenService:Create(value, TweenInfo.new(0.6, Enum.EasingStyle.Quad), { Value = glow })
 		tween.Completed:Connect(function()
@@ -150,7 +205,7 @@ local function apply(snapshot: { [string]: any }?)
 		end)
 		tween:Play()
 	else
-		glowLabel.Text = Config.Currency.Symbol .. " " .. formatNumber(glow)
+		glowLabel.Text = Config.Currency.Symbol .. " " .. HudController.Abbreviate(glow)
 	end
 	lastGlow = glow
 end
@@ -190,6 +245,27 @@ function HudController.Toast(text: string, kind: string?)
 		end)
 		t:Play()
 	end)
+end
+
+-- Adds a big tap-friendly button to the bottom action bar.
+function HudController.AddButton(text: string, accent: Color3, order: number, onClick: () -> ()): TextButton
+	local btn = Theme.button({
+		Name = text,
+		Text = text,
+		Accent = accent,
+		LayoutOrder = order,
+		Size = UDim2.fromScale(0.3, 1),
+		Parent = buttonBar,
+	}, function()
+		Theme.play("Click")
+		onClick()
+	end)
+	Theme.textMax(30).Parent = btn
+	return btn
+end
+
+function HudController.GetGui(): ScreenGui
+	return gui
 end
 
 function HudController.Init()
