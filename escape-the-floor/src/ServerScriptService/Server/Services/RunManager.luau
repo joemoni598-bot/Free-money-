@@ -13,7 +13,9 @@
 --   5. When the lift leaves (timer, or everyone has finished and chosen): anyone still out on the floor
 --      fails, and the Go Deeper group rides down to depth + 1. The floor is cleaned up.
 --
--- Failing only costs what you're carrying (eggs, Phase 4). Your base and collection are never at risk.
+-- EGGS (Phase 4, EggService): eggs spawn on each floor. Carry them out and GO HOME to bank them on your
+-- Egg Shelf. GO DEEPER keeps them on your back, at risk. Failing a floor drops everything you carry
+-- (teammates still on the floor can grab it). Your base and your banked eggs are never at risk here.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -23,6 +25,7 @@ local Config = require(ReplicatedStorage.Shared.Config)
 local BaseService = require(script.Parent.BaseService)
 local DataService = require(script.Parent.DataService)
 local EconomyService = require(script.Parent.EconomyService)
+local EggService = require(script.Parent.EggService)
 local RemoteGuard = require(script.Parent.RemoteGuard)
 local ElevatorCab = require(script.Parent.Parent.Lib.ElevatorCab)
 
@@ -48,6 +51,7 @@ type Run = {
 	ArrivalCab: ElevatorCab.Cab?,
 	ExitCab: ElevatorCab.Cab?,
 	Modifier: Modifiers.Modifier?,
+	EggContext: EggService.FloorContext?,
 	Members: { [Player]: MemberState },
 	Choices: { [Player]: string },
 	EscapeOrder: number,
@@ -180,6 +184,7 @@ end
 
 local function releaseMember(run: Run, player: Player)
 	applyModifier(run, player, false)
+	EggService.SetFloor(player, nil)
 	run.Members[player] = nil
 	run.Choices[player] = nil
 	if runOf[player] == run then
@@ -204,6 +209,9 @@ local function fail(run: Run, player: Player, reason: string, sendHome: boolean)
 		return
 	end
 	run.Members[player] = "Failed"
+	-- Carried eggs drop where you were, unless you fell off the floor (then they're gone).
+	local root = rootOf(player)
+	EggService.LoseAll(player, root ~= nil and root.Position.Y > run.FloorY - 10)
 	sendTo(player, "result", { Escaped = false, Reason = reason, Depth = run.Depth })
 	releaseMember(run, player)
 	if sendHome then
@@ -219,6 +227,7 @@ local function goHome(run: Run, player: Player, landingIndex: number)
 	end
 	sendTo(player, "result", { Escaped = true, Depth = run.Depth, WentHome = true })
 	releaseMember(run, player)
+	EggService.Bank(player)
 end
 
 local function escape(run: Run, player: Player)
@@ -226,6 +235,7 @@ local function escape(run: Run, player: Player)
 		return
 	end
 	run.Members[player] = "Escaped"
+	EggService.SetFloor(player, nil) -- safe in the lift: no dropping, no picking up
 	run.EscapeOrder += 1
 	local first = run.EscapeOrder == 1
 	local reward = run.Depth * R.EscapeBonusPerDepth * (if first then 1 + R.FirstOutBonus else 1)
@@ -392,6 +402,7 @@ startFloor = function(party: { Player }, fromCab: ElevatorCab.Cab, depth: number
 		ArrivalCab = nil,
 		ExitCab = nil,
 		Modifier = modifier,
+		EggContext = nil,
 		Members = {},
 		Choices = {},
 		EscapeOrder = 0,
@@ -446,6 +457,21 @@ startFloor = function(party: { Player }, fromCab: ElevatorCab.Cab, depth: number
 	run.Built = built
 	built.Model.Parent = folder
 
+	-- Eggs go down while the riders are still travelling, so they're there when the doors open.
+	local eggCtx: EggService.FloorContext = {
+		Parent = folder,
+		Band = ctx.Band,
+		Depth = depth,
+		CanPickup = function(p: Player)
+			return run.Members[p] == "Active" and not run.Departing
+		end,
+	}
+	run.EggContext = eggCtx
+	local okEggs, eggErr = pcall(EggService.SpawnOnFloor, built.EggSpots or {}, eggCtx, #party)
+	if not okEggs then
+		warn("[RunManager] egg spawn error: " .. tostring(eggErr))
+	end
+
 	local arrival = ElevatorCab.new(built.ArrivalOrigin, "ArrivalCab", folder)
 	arrival:SetDoors(false, true)
 	arrival:SetDial("FLOOR " .. depth, Color3.fromRGB(255, 80, 60))
@@ -480,6 +506,7 @@ startFloor = function(party: { Player }, fromCab: ElevatorCab.Cab, depth: number
 		end
 		run.Members[player] = "Active"
 		applyModifier(run, player, true)
+		EggService.SetFloor(player, eggCtx)
 	end
 	if next(run.Members) == nil then
 		cleanup(run)
@@ -536,6 +563,19 @@ function RunManager.StartRun(party: { Player }, lobbyCab: ElevatorCab.Cab)
 end
 
 function RunManager.Init()
+	-- Leaving mid-run: escaped players keep their eggs (banked before the save); anyone still on the
+	-- floor drops theirs for the rest of the party.
+	table.insert(DataService.ReleaseHooks, function(player: Player)
+		local run = runOf[player]
+		if not run then
+			return
+		end
+		if run.Members[player] == "Escaped" then
+			EggService.Bank(player)
+		else
+			EggService.LoseAll(player, true)
+		end
+	end)
 	Players.PlayerRemoving:Connect(function(player)
 		local run = runOf[player]
 		if run then
@@ -565,6 +605,7 @@ function RunManager.Init()
 		if run.Members[player] == "Escaped" then
 			sendTo(player, "result", { Escaped = true, Depth = run.Depth, WentHome = true })
 			releaseMember(run, player)
+			EggService.Bank(player)
 		else
 			fail(run, player, "You gave up and went home.", false)
 		end

@@ -42,6 +42,7 @@ Remotes.Definitions = {
 	CashCollected = { Kind = "Event", Direction = "ServerToClient" }, -- (amount, position)
 	ElevatorState = { Kind = "Event", Direction = "ServerToClient" }, -- (state table), to everyone
 	RunEvent = { Kind = "Event", Direction = "ServerToClient" }, -- (kind, data), to run members
+	EggEvent = { Kind = "Event", Direction = "ServerToClient" }, -- (kind, data): carry / picked / lost / banked
 
 	-- Client → server intents ---------------------------------------------------
 	GoHome = {
@@ -55,6 +56,12 @@ Remotes.Definitions = {
 		Direction = "ClientToServer",
 		Args = { { Type = "string", OneOf = { "deeper", "home" } } },
 		Rate = { Capacity = 3, PerSecond = 1 },
+	},
+	DropEgg = {
+		Kind = "Event",
+		Direction = "ClientToServer",
+		Args = {},
+		Rate = { Capacity = 4, PerSecond = 2 },
 	},
 	GetProfile = {
 		Kind = "Function",

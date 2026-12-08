@@ -8,7 +8,8 @@ local ORDER = {
 	"HudController",
 	"BaseController",
 	"ElevatorController",
-	-- Phase 3+: "FloorController", "CarryController", …
+	"EggController",
+	-- Later phases add: "HatchController", "IndexController", …
 }
 
 for _, name in ORDER do

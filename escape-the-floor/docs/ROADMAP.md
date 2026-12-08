@@ -31,7 +31,7 @@ We don't start a phase until the one before it passes its tests in [TESTING.md](
 - 🧪 Return to the lobby; the floor is cleaned up; disconnects handled
 - ⬜ Elevator skins (Phase 10, cosmetic)
 
-## Phase 3: Floors and runs (current)
+## Phase 3: Floors and runs
 - 🧪 RunManager: depth, runs chain floor to floor, Go Deeper / Go Home choice after escaping
 - 🧪 Floor catalog with depth bands and weights; never the same floor twice in a row
 - 🧪 Tutorial: your first run is always THE WAITING ROOM
@@ -42,9 +42,17 @@ We don't start a phase until the one before it passes its tests in [TESTING.md](
 - 🧪 First escape starts a 15 s "Exit Lift leaving" rush for everyone else
 - 🧪 Reward scales with depth (depth × $50, +50% for first out)
 
-## Phase 4: Eggs
-- ⬜ Egg catalog, spawn points, hidden spawns
-- ⬜ Pickup, carry on the back, weight and slowdown, drop, extraction to the Egg Shelf
+## Phase 4: Eggs (current)
+- 🧪 Egg catalog: 8 eggs, one per rarity (Pebble, Moss, Tide, Ember, Sunburst, Void, Glitch, Starfall)
+- 🧪 Spawn odds by depth band, rolled on the server; the EGGS panel shows the exact same numbers
+- 🧪 Egg spots on every floor; hidden spots (dim, risky, off the main path) roll one band deeper
+- 🧪 Hold E to pick up (server checks: on the floor, in range, free carry slot); eggs stack on your back
+- 🧪 Weight slows you down (stacks with Heavy Boots through Lib/Movement)
+- 🧪 DROP button / G key; dropped eggs can be grabbed by anyone on the floor
+- 🧪 Fail a floor: carried eggs drop where you were (lost if you fell)
+- 🧪 GO HOME after escaping: eggs are banked on your Egg Shelf and saved; GO DEEPER keeps them at risk
+- 🧪 Egg Shelf shows your eggs at your base (12 slots; extras sell for their listed Cash value)
+- 🧪 Leaving the game after escaping still banks your eggs
 
 ## Phase 5: Incubators and hatching
 - ⬜ Incubators, timers, odds display

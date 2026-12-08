@@ -1,4 +1,4 @@
-<roblox xmlns:xmime="http://www.w3.org/2005/05/xmlmime" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://www.roblox.com/roblox.xsd" version="4"><Item class="ReplicatedStorage" referent="RBX00000005"><Properties><string name="Name">ReplicatedStorage</string></Properties><Item class="Folder" referent="RBX00000004"><Properties><string name="Name">Shared</string></Properties><Item class="ModuleScript" referent="RBX00000000"><Properties><string name="Name">Config</string><ProtectedString name="Source"><![CDATA[--!nonstrict
+<roblox xmlns:xmime="http://www.w3.org/2005/05/xmlmime" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://www.roblox.com/roblox.xsd" version="4"><Item class="ReplicatedStorage" referent="RBX00000006"><Properties><string name="Name">ReplicatedStorage</string></Properties><Item class="Folder" referent="RBX00000005"><Properties><string name="Name">Shared</string></Properties><Item class="ModuleScript" referent="RBX00000000"><Properties><string name="Name">Config</string><ProtectedString name="Source"><![CDATA[--!nonstrict
 -- Config: game-wide tunables, shared by server and client. Never put secrets here, because clients
 -- can read this module. Content catalogs (floors, eggs, creatures) will live in Shared/Content.
 
@@ -124,12 +124,121 @@ function Config.Run.Band(depth: number): number
 	return 4
 end
 
+--------------------------------------------------------------------------------
+-- Eggs (Phase 4). The egg types and their spawn odds live in Shared/Eggs.
+-- Eggs are only ever FOUND on floors. They can never be bought, with Cash or Robux.
+--------------------------------------------------------------------------------
+Config.Eggs = {
+	BaseSpeed = 16, -- normal walk speed
+	SpeedPerWeight = 1.2, -- every point of carried weight costs this much walk speed
+	MinSpeed = 8, -- carrying can never slow you below this
+	ShelfCapacity = 12, -- eggs your Egg Shelf holds (base upgrades raise this in Phase 7)
+	PerFloorBase = 2, -- eggs on a floor = PerFloorBase + band + 1 per rider (max: the floor's spots)
+	PickupRange = 12, -- server-side distance check on pickup
+	HiddenSpotChance = 0.6, -- chance each hidden spot gets an egg
+}
+
 Config.GamePasses = {
 	VIP = 0, -- fill in after creating the pass in Creator Hub
 }
 
 return Config
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000001"><Properties><string name="Name">Format</string><ProtectedString name="Source"><![CDATA[--!strict
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000001"><Properties><string name="Name">Eggs</string><ProtectedString name="Source"><![CDATA[--!strict
+-- Eggs: every egg type and its spawn odds. Shared, so the client shows exactly the odds the server uses.
+--
+-- Eggs are only ever FOUND on floors. There is no egg shop, and no way to buy eggs or better odds.
+--
+-- Spawn odds depend on the difficulty BAND of the floor (Config.Run.Band):
+--   band 1 = floors 1–4, band 2 = 5–9, band 3 = 10–14, band 4 = 15+.
+-- HIDDEN spots (off the main path, harder to reach) roll one band deeper. "Band 5" exists only for
+-- hidden spots on band 4 floors.
+
+local Eggs = {}
+
+export type EggType = {
+	Id: string,
+	Name: string,
+	Rarity: number, -- index into Config.Rarities (1 = Common … 8 = Celestial)
+	Color: Color3,
+	Weight: number, -- carry weight: heavier eggs slow you down more
+	SellValue: number, -- Cash if your Egg Shelf is full when you bank it
+	Neon: boolean,
+}
+
+Eggs.Types = {
+	{ Id = "Pebble", Name = "Pebble Egg", Rarity = 1, Color = Color3.fromRGB(170, 165, 160), Weight = 1, SellValue = 25, Neon = false },
+	{ Id = "Moss", Name = "Moss Egg", Rarity = 2, Color = Color3.fromRGB(90, 190, 90), Weight = 1, SellValue = 60, Neon = false },
+	{ Id = "Tide", Name = "Tide Egg", Rarity = 3, Color = Color3.fromRGB(60, 150, 255), Weight = 1.5, SellValue = 150, Neon = false },
+	{ Id = "Ember", Name = "Ember Egg", Rarity = 4, Color = Color3.fromRGB(170, 70, 255), Weight = 2, SellValue = 400, Neon = true },
+	{ Id = "Sunburst", Name = "Sunburst Egg", Rarity = 5, Color = Color3.fromRGB(255, 190, 40), Weight = 2.5, SellValue = 1000, Neon = true },
+	{ Id = "Void", Name = "Void Egg", Rarity = 6, Color = Color3.fromRGB(255, 50, 70), Weight = 3, SellValue = 2500, Neon = true },
+	{ Id = "Glitch", Name = "Glitch Egg", Rarity = 7, Color = Color3.fromRGB(25, 25, 30), Weight = 3, SellValue = 6000, Neon = false },
+	{ Id = "Starfall", Name = "Starfall Egg", Rarity = 8, Color = Color3.fromRGB(255, 255, 255), Weight = 4, SellValue = 15000, Neon = true },
+} :: { EggType }
+
+-- Spawn weights per band, in the same order as Eggs.Types. Each column is turned into % below.
+--                     band:   1     2     3     4     5 (hidden, band 4)
+Eggs.SpawnWeights = {
+	Pebble = { 60, 45, 32, 22, 14 },
+	Moss = { 28, 32, 30, 26, 22 },
+	Tide = { 10, 16, 22, 24, 26 },
+	Ember = { 2, 6, 11, 16, 20 },
+	Sunburst = { 0, 1, 4, 8, 11 },
+	Void = { 0, 0, 0.8, 3, 5 },
+	Glitch = { 0, 0, 0.2, 0.8, 1.5 },
+	Starfall = { 0, 0, 0, 0.2, 0.5 },
+} :: { [string]: { number } }
+
+Eggs.MaxBand = 5
+
+local byId: { [string]: EggType } = {}
+for _, t in Eggs.Types do
+	byId[t.Id] = t
+end
+
+function Eggs.Get(id: string): EggType?
+	return byId[id]
+end
+
+-- Chance (0–1) of each egg type at a band. Returns { { Type, Chance } } in rarity order.
+function Eggs.Odds(band: number): { { Type: EggType, Chance: number } }
+	band = math.clamp(band, 1, Eggs.MaxBand)
+	local total = 0
+	for _, t in Eggs.Types do
+		total += Eggs.SpawnWeights[t.Id][band]
+	end
+	local list = {}
+	for _, t in Eggs.Types do
+		table.insert(list, { Type = t, Chance = Eggs.SpawnWeights[t.Id][band] / total })
+	end
+	return list
+end
+
+-- Weighted roll. `roll` is a number in [0, 1) from the server's RNG.
+function Eggs.Roll(band: number, roll: number): EggType
+	local odds = Eggs.Odds(band)
+	for _, entry in odds do
+		roll -= entry.Chance
+		if roll < 0 then
+			return entry.Type
+		end
+	end
+	return odds[1].Type
+end
+
+-- "12.5%" / "0.20%" style text for odds displays.
+function Eggs.FormatChance(chance: number): string
+	local pct = chance * 100
+	if pct >= 10 then
+		return ("%.0f%%"):format(pct)
+	elseif pct >= 1 then
+		return ("%.1f%%"):format(pct)
+	end
+	return ("%.2f%%"):format(pct)
+end
+
+return Eggs
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000002"><Properties><string name="Name">Format</string><ProtectedString name="Source"><![CDATA[--!strict
 -- Format: number and time formatting used by UI on both server (signs) and client (HUD).
 
 local Format = {}
@@ -183,7 +292,7 @@ function Format.Duration(seconds: number): string
 end
 
 return Format
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000002"><Properties><string name="Name">Remotes</string><ProtectedString name="Source"><![CDATA[--!strict
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000003"><Properties><string name="Name">Remotes</string><ProtectedString name="Source"><![CDATA[--!strict
 -- Remotes: the single registry of every network endpoint.
 --
 -- The server (RemoteGuard) creates the instances, validates every argument against the
@@ -227,6 +336,7 @@ Remotes.Definitions = {
 	CashCollected = { Kind = "Event", Direction = "ServerToClient" }, -- (amount, position)
 	ElevatorState = { Kind = "Event", Direction = "ServerToClient" }, -- (state table), to everyone
 	RunEvent = { Kind = "Event", Direction = "ServerToClient" }, -- (kind, data), to run members
+	EggEvent = { Kind = "Event", Direction = "ServerToClient" }, -- (kind, data): carry / picked / lost / banked
 
 	-- Client → server intents ---------------------------------------------------
 	GoHome = {
@@ -240,6 +350,12 @@ Remotes.Definitions = {
 		Direction = "ClientToServer",
 		Args = { { Type = "string", OneOf = { "deeper", "home" } } },
 		Rate = { Capacity = 3, PerSecond = 1 },
+	},
+	DropEgg = {
+		Kind = "Event",
+		Direction = "ClientToServer",
+		Args = {},
+		Rate = { Capacity = 4, PerSecond = 2 },
 	},
 	GetProfile = {
 		Kind = "Function",
@@ -281,7 +397,7 @@ function Remotes.Get(name: string): Instance
 end
 
 return Remotes
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000003"><Properties><string name="Name">Signal</string><ProtectedString name="Source"><![CDATA[--!strict
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000004"><Properties><string name="Name">Signal</string><ProtectedString name="Source"><![CDATA[--!strict
 -- Signal: a minimal synchronous event used for server-side service communication.
 
 export type Connection = { Disconnect: (self: Connection) -> () }
@@ -313,7 +429,7 @@ function Signal.Fire(self: Signal, ...: any)
 end
 
 return Signal
-]]></ProtectedString></Properties></Item></Item></Item><Item class="ServerScriptService" referent="RBX0000001B"><Properties><string name="Name">ServerScriptService</string></Properties><Item class="Folder" referent="RBX0000001A"><Properties><string name="Name">Server</string></Properties><Item class="Folder" referent="RBX0000000C"><Properties><string name="Name">Floors</string></Properties><Item class="ModuleScript" referent="RBX00000006"><Properties><string name="Name">Catalog</string><ProtectedString name="Source"><![CDATA[--!strict
+]]></ProtectedString></Properties></Item></Item></Item><Item class="ServerScriptService" referent="RBX0000001E"><Properties><string name="Name">ServerScriptService</string></Properties><Item class="Folder" referent="RBX0000001D"><Properties><string name="Name">Server</string></Properties><Item class="Folder" referent="RBX0000000D"><Properties><string name="Name">Floors</string></Properties><Item class="ModuleScript" referent="RBX00000007"><Properties><string name="Name">Catalog</string><ProtectedString name="Source"><![CDATA[--!strict
 -- Floor catalog: which floors can appear at which depth, and how often.
 --
 -- Every floor module (a ModuleScript in this folder) provides:
@@ -325,6 +441,8 @@ return Signal
 --       ArrivalOrigin: CFrame,    arrival cab (doors face into the floor)
 --       ExitOrigin: CFrame,       Exit Lift
 --       Duration: number,         seconds before the floor collapses
+--       EggSpots: { { Position: Vector3, Hidden: boolean? } }?   world positions on a surface where
+--                                 eggs may spawn; Hidden spots roll one band deeper (EggService)
 --       Start: (() -> ())?,       called when the arrival doors open (start hazard timelines here)
 --       Tick: ((dt: number) -> ())?,  hazard logic, called 4 times a second
 --       Cleanup: (() -> ())?,     disconnect anything Build connected
@@ -356,7 +474,7 @@ local Catalog: { Entry } = {
 }
 
 return Catalog
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000007"><Properties><string name="Name">LaserHall</string><ProtectedString name="Source"><![CDATA[--!strict
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000008"><Properties><string name="Name">LaserHall</string><ProtectedString name="Source"><![CDATA[--!strict
 -- Floor: THE LASER CORRIDOR (obstacle: lasers)
 -- A long corridor split into sections, each with a moving laser:
 --   SWEEPER  a vertical laser wall sliding side to side (wait for the gap and run past)
@@ -420,6 +538,7 @@ function Floor.Build(origin: CFrame, ctx: any)
 	end
 
 	local lasers: { Laser } = {}
+	local eggSpots = {}
 	local function addLaser(kind: "Sweeper" | "Hurdle", center: number, phase: number)
 		local visualSize = if kind == "Sweeper" then Vector3.new(0.8, 14, 0.8) else Vector3.new(HALF_W * 2, 0.6, 0.6)
 		local hitSize = if kind == "Sweeper" then Vector3.new(0.4, 14, 0.4) else Vector3.new(HALF_W * 2, 0.35, 0.35)
@@ -461,6 +580,15 @@ function Floor.Build(origin: CFrame, ctx: any)
 			Parent = model,
 		})
 		local phase = rng:NextNumber(0, math.pi * 2)
+		-- Two egg spots per section, plus a hidden one hugging the wall where sweepers reach.
+		for _ = 1, 2 do
+			local spot = Vector3.new(rng:NextNumber(-10, 10), 0, center + rng:NextNumber(-8, 8))
+			table.insert(eggSpots, { Position = (origin * CFrame.new(spot)).Position })
+		end
+		if k % 2 == 1 then
+			local side = if rng:NextNumber() < 0.5 then -1 else 1
+			table.insert(eggSpots, { Position = (origin * CFrame.new(side * 12.5, 0, center)).Position, Hidden = true })
+		end
 		if k % 2 == 1 then
 			addLaser("Sweeper", center, phase)
 			if band >= 3 then
@@ -516,6 +644,7 @@ function Floor.Build(origin: CFrame, ctx: any)
 
 	return {
 		Model = model,
+		EggSpots = eggSpots,
 		ArrivalOrigin = origin * CFrame.new(0, 0, 18),
 		ExitOrigin = origin * CFrame.new(0, 0, -length - 16) * CFrame.Angles(0, math.pi, 0),
 		Duration = duration,
@@ -526,7 +655,7 @@ function Floor.Build(origin: CFrame, ctx: any)
 end
 
 return Floor
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000008"><Properties><string name="Name">LavaRise</string><ProtectedString name="Source"><![CDATA[--!strict
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000009"><Properties><string name="Name">LavaRise</string><ProtectedString name="Source"><![CDATA[--!strict
 -- Floor: THE MOLTEN WORKS (obstacle: lava rise)
 -- Climb a spiral of platforms around a stone pillar to the Exit Lift at the top while lava rises
 -- from below. Touching the lava fails you.
@@ -583,11 +712,15 @@ function Floor.Build(origin: CFrame, ctx: any)
 	-- Spiral platforms. The first one sits above the ground near the arrival cab (+Z side).
 	local startAngle = math.pi / 2
 	local lastAngle = startAngle
+	local eggSpots = {}
 	for i = 1, count do
 		local a = startAngle + (i - 1) * stepAngle
 		lastAngle = a
 		local pos = Vector3.new(math.cos(a) * radius, i * rise, math.sin(a) * radius)
 		local crumbles = (band >= 2 and i % 3 == 0) or (band >= 4 and i % 2 == 0)
+		if i > 1 then
+			table.insert(eggSpots, { Position = (origin * CFrame.new(pos + Vector3.new(0, 0.5, 0))).Position })
+		end
 		local plat = Build.Part({
 			Name = "Step_" .. i,
 			Size = Vector3.new(7, 1, 7),
@@ -679,8 +812,13 @@ function Floor.Build(origin: CFrame, ctx: any)
 		end
 	end
 
+	-- Hidden eggs on the ground behind the pillar: grab them before the lava gets there.
+	table.insert(eggSpots, { Position = (origin * CFrame.new(0, 0, -16)).Position, Hidden = true })
+	table.insert(eggSpots, { Position = (origin * CFrame.new(-16, 0, -6)).Position, Hidden = true })
+
 	return {
 		Model = model,
+		EggSpots = eggSpots,
 		ArrivalOrigin = origin * CFrame.new(0, 0, 28), -- on the +Z edge, doors facing the pillar
 		ExitOrigin = exitOrigin,
 		Duration = duration,
@@ -690,11 +828,14 @@ function Floor.Build(origin: CFrame, ctx: any)
 end
 
 return Floor
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000009"><Properties><string name="Name">Modifiers</string><ProtectedString name="Source"><![CDATA[--!strict
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX0000000A"><Properties><string name="Name">Modifiers</string><ProtectedString name="Source"><![CDATA[--!strict
 -- Floor modifiers: a random twist on deeper floors (from depth Config.Run.ModifierMinDepth,
 -- at chance Config.Run.ModifierChance). They're announced on the red DANGER screen.
 --   Apply/Restore run on the server for each player on the floor.
 --   Client-side effects (Lights Out darkness) are applied by the client from the modifier Id.
+--   Walk speed goes through Lib/Movement so it stacks with the egg carry slowdown.
+
+local Movement = require(script.Parent.Parent.Lib.Movement)
 
 export type Modifier = {
 	Id: string,
@@ -728,10 +869,10 @@ local Modifiers: { Modifier } = {
 		Name = "HEAVY BOOTS",
 		Warning = "HEAVY BOOTS: everyone moves slower down here.",
 		Apply = function(hum)
-			hum.WalkSpeed = 11
+			Movement.SetBase(hum, 11)
 		end,
 		Restore = function(hum)
-			hum.WalkSpeed = 16
+			Movement.SetBase(hum, nil)
 		end,
 	},
 	{
@@ -743,7 +884,7 @@ local Modifiers: { Modifier } = {
 }
 
 return Modifiers
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX0000000A"><Properties><string name="Name">VanishingTiles</string><ProtectedString name="Source"><![CDATA[--!strict
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX0000000B"><Properties><string name="Name">VanishingTiles</string><ProtectedString name="Source"><![CDATA[--!strict
 -- Floor: THE GLASS GALLERY (obstacle: vanishing tiles)
 -- A long grid of glass tiles over the void. In waves, some tiles flash RED and then vanish for a moment.
 -- Read the warning, pick your path, and keep moving to the Exit Lift.
@@ -804,6 +945,23 @@ function Floor.Build(origin: CFrame, ctx: any)
 			table.insert(tiles, tile)
 		end
 	end
+
+	-- Egg spots: on the glass itself (it still vanishes under you!)
+	local eggSpots = {}
+	for _, tile in tiles do
+		table.insert(eggSpots, { Position = tile.Position + Vector3.new(0, 0.3, 0) })
+	end
+	-- Hidden: a lone ledge off the side of the grid, one jump away.
+	local ledgeSide = if rng:NextNumber() < 0.5 then -1 else 1
+	local ledge = Build.Part({
+		Name = "SideLedge",
+		Size = Vector3.new(4, 0.6, 4),
+		CFrame = origin * CFrame.new(ledgeSide * 23, -0.3, 2 - rows * pitch / 2),
+		Color = Color3.fromRGB(200, 160, 70),
+		Material = Enum.Material.Metal,
+		Parent = model,
+	})
+	table.insert(eggSpots, { Position = ledge.Position + Vector3.new(0, 0.3, 0), Hidden = true })
 
 	-- End platform with the Exit Lift
 	local endZ = 2 - rows * pitch
@@ -877,6 +1035,7 @@ function Floor.Build(origin: CFrame, ctx: any)
 
 	return {
 		Model = model,
+		EggSpots = eggSpots,
 		ArrivalOrigin = origin * CFrame.new(0, 0, 18),
 		ExitOrigin = origin * CFrame.new(0, 0, endZ - 14) * CFrame.Angles(0, math.pi, 0),
 		Duration = duration,
@@ -885,7 +1044,7 @@ function Floor.Build(origin: CFrame, ctx: any)
 end
 
 return Floor
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX0000000B"><Properties><string name="Name">WaitingRoom</string><ProtectedString name="Source"><![CDATA[--!strict
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX0000000C"><Properties><string name="Name">WaitingRoom</string><ProtectedString name="Source"><![CDATA[--!strict
 -- Floor: THE WAITING ROOM (tutorial)
 -- Picked for any party with someone who has never escaped a floor. A calm room with one pit
 -- and stepping stones that teaches the basic rule: reach the EXIT LIFT before the floor collapses.
@@ -971,8 +1130,19 @@ function Floor.Build(origin: CFrame, _ctx: any)
 	})
 	Build.Sign(sign, Enum.NormalId.Back, "EXIT LIFT ▲", Color3.fromRGB(255, 80, 60)) -- Back faces the arrival cab
 
+	-- Egg spots (floor surface, local space). The hidden one is tucked behind the arrival cab.
+	local eggSpots = {}
+	for _, v in {
+		Vector3.new(-12, 0, 40), Vector3.new(12, 0, 34), Vector3.new(-10, 0, 8), Vector3.new(9, 0, 2),
+		Vector3.new(4, 0, -15), Vector3.new(-12, 0, -34), Vector3.new(12, 0, -40), Vector3.new(0, 0, -30),
+	} do
+		table.insert(eggSpots, { Position = (origin * CFrame.new(v)).Position })
+	end
+	table.insert(eggSpots, { Position = (origin * CFrame.new(17, 0, 64)).Position, Hidden = true })
+
 	return {
 		Model = model,
+		EggSpots = eggSpots,
 		ArrivalOrigin = origin * CFrame.new(0, 0, 58),
 		ExitOrigin = origin * CFrame.new(0, 0, -58) * CFrame.Angles(0, math.pi, 0),
 		Duration = 60,
@@ -980,7 +1150,7 @@ function Floor.Build(origin: CFrame, _ctx: any)
 end
 
 return Floor
-]]></ProtectedString></Properties></Item></Item><Item class="Folder" referent="RBX0000000F"><Properties><string name="Name">Lib</string></Properties><Item class="ModuleScript" referent="RBX0000000D"><Properties><string name="Name">Build</string><ProtectedString name="Source"><![CDATA[--!strict
+]]></ProtectedString></Properties></Item></Item><Item class="Folder" referent="RBX00000011"><Properties><string name="Name">Lib</string></Properties><Item class="ModuleScript" referent="RBX0000000E"><Properties><string name="Name">Build</string><ProtectedString name="Source"><![CDATA[--!strict
 -- Build: small helpers for building geometry from code (used by every floor).
 
 local Build = {}
@@ -1044,7 +1214,7 @@ function Build.CharacterOverlap(characters: { Instance }): OverlapParams
 end
 
 return Build
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX0000000E"><Properties><string name="Name">ElevatorCab</string><ProtectedString name="Source"><![CDATA[--!strict
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX0000000F"><Properties><string name="Name">ElevatorCab</string><ProtectedString name="Source"><![CDATA[--!strict
 -- ElevatorCab: builds one elevator cab and controls its doors, dial and interior checks.
 -- Used for the lobby elevator and for the Exit Lift on every floor, so they look like the same
 -- machine: a brass-and-velvet Art Deco cab with a green floor dial and a flickering EXIT sign.
@@ -1329,7 +1499,37 @@ function ElevatorCab.Destroy(self: Cab)
 end
 
 return ElevatorCab
-]]></ProtectedString></Properties></Item></Item><Item class="Script" referent="RBX00000010"><Properties><string name="Name">Main</string><ProtectedString name="Source"><![CDATA[--!strict
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000010"><Properties><string name="Name">Movement</string><ProtectedString name="Source"><![CDATA[--!strict
+-- Movement: one place that decides a character's walk speed, so effects stack instead of overwriting
+-- each other. Speed = (base speed from the floor modifier, or Config.Eggs.BaseSpeed) − carry penalty,
+-- never below Config.Eggs.MinSpeed (unless the base itself is lower).
+-- The values live as attributes on the Humanoid, so they reset automatically on respawn.
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Config = require(ReplicatedStorage.Shared.Config)
+
+local Movement = {}
+
+local function refresh(hum: Humanoid)
+	local base = (hum:GetAttribute("BaseWalkSpeed") :: number?) or Config.Eggs.BaseSpeed
+	local penalty = (hum:GetAttribute("CarryPenalty") :: number?) or 0
+	hum.WalkSpeed = math.max(math.min(base, Config.Eggs.MinSpeed), base - penalty)
+end
+
+-- nil = back to normal
+function Movement.SetBase(hum: Humanoid, speed: number?)
+	hum:SetAttribute("BaseWalkSpeed", speed)
+	refresh(hum)
+end
+
+function Movement.SetPenalty(hum: Humanoid, penalty: number)
+	hum:SetAttribute("CarryPenalty", if penalty > 0 then penalty else nil)
+	refresh(hum)
+end
+
+return Movement
+]]></ProtectedString></Properties></Item></Item><Item class="Script" referent="RBX00000012"><Properties><string name="Name">Main</string><ProtectedString name="Source"><![CDATA[--!strict
 -- Server bootstrap: initializes services in dependency order.
 -- Each service exposes Init() and optionally Start(). Remotes are created first so clients never
 -- wait on missing ones.
@@ -1343,9 +1543,10 @@ local ORDER = {
 	"EconomyService", -- Cash, leaderstats, client snapshots
 	"LobbyService", -- lighting and lobby geometry
 	"BaseService", -- personal bases, spawning, Cash Pad
+	"EggService", -- eggs on floors, on your back and on your Egg Shelf
 	"RunManager", -- floor runs: build, escape checks, rewards, cleanup
 	"ElevatorService", -- the shared lobby elevator
-	-- Phase 3+: "FloorService", "EggService", …
+	-- Later phases add: "HatchService", "CreatureService", …
 }
 
 local services = {}
@@ -1369,7 +1570,7 @@ for _, name in ORDER do
 end
 
 print("[ESCAPE THE FLOOR] server ready")
-]]></ProtectedString></Properties></Item><Item class="Folder" referent="RBX00000019"><Properties><string name="Name">Services</string></Properties><Item class="ModuleScript" referent="RBX00000011"><Properties><string name="Name">BaseService</string><ProtectedString name="Source"><![CDATA[--!strict
+]]></ProtectedString></Properties></Item><Item class="Folder" referent="RBX0000001C"><Properties><string name="Name">Services</string></Properties><Item class="ModuleScript" referent="RBX00000013"><Properties><string name="Name">BaseService</string><ProtectedString name="Source"><![CDATA[--!strict
 -- BaseService: personal bases.
 --   * Builds Config.Base.Count bases in a ring around the lobby, each with its door facing the elevator.
 --   * Assigns a free base when a player's profile loads and frees it when they leave.
@@ -1415,6 +1616,8 @@ export type Base = {
 	CashPad: BasePart,
 	Pads: { BasePart },
 	Incubators: { BasePart },
+	Shelf: BasePart,
+	ShelfLabel: TextLabel,
 	SpawnCFrame: CFrame,
 }
 
@@ -1659,7 +1862,7 @@ local function buildBase(index: number, root: Folder): Base
 		Material = Enum.Material.Wood,
 		Parent = model,
 	})
-	billboard(shelf, "EGG SHELF", C.Brass, 3.5)
+	local shelfLabel = billboard(shelf, "EGG SHELF", C.Brass, 5.5)
 
 	-- Upgrade terminal in the back-right corner (opens in Phase 7)
 	local terminal = part({
@@ -1691,6 +1894,8 @@ local function buildBase(index: number, root: Folder): Base
 		CashPad = cashPad,
 		Pads = pads,
 		Incubators = incubators,
+		Shelf = shelf,
+		ShelfLabel = shelfLabel,
 		SpawnCFrame = spawnCFrame,
 	}
 end
@@ -1871,7 +2076,7 @@ function BaseService.Init()
 end
 
 return BaseService
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000012"><Properties><string name="Name">DataService</string><ProtectedString name="Source"><![CDATA[--!strict
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000014"><Properties><string name="Name">DataService</string><ProtectedString name="Source"><![CDATA[--!strict
 -- DataService: session-locked player profiles on DataStoreService.
 --
 -- * Load uses UpdateAsync to claim a session lock (JobId + timestamp), so two servers can never
@@ -1895,6 +2100,9 @@ local DataService = {}
 
 DataService.ProfileLoaded = Signal.new() -- (player, data, isFirstJoin)
 DataService.ProfileChanged = Signal.new() -- (player, data)
+-- fn(player), called right before a leaving player's profile is saved and released.
+DataService.ReleaseHooks = {} :: { (Player) -> () }
+
 
 local SCHEMA_VERSION = 1
 
@@ -1912,7 +2120,7 @@ local DEFAULT_DATA = {
 		TimesStolenFrom = 0,
 		PlaySeconds = 0,
 	},
-	Eggs = {}, -- [uid] = { Type, FoundAt }       (Phase 4)
+	Eggs = {}, -- [uid] = { Type, FoundAt, Depth }   (Phase 4: eggs on your Egg Shelf)
 	Incubators = {}, -- [slot] = { EggUid, Type, StartedAt, Duration }   (Phase 5)
 	Creatures = {}, -- [uid] = { Id, Mutation, Pad, HatchedAt, Vaulted }   (Phase 6)
 	Index = {}, -- [creatureId] = { Count, Mutations = {} }   (Phase 6)
@@ -2086,6 +2294,13 @@ local function onPlayerAdded(player: Player)
 end
 
 local function onPlayerRemoving(player: Player)
+	-- Let services make last changes (e.g. bank eggs of a player who had already escaped) before saving.
+	for _, hook in DataService.ReleaseHooks do
+		local ok, err = pcall(hook, player)
+		if not ok then
+			warn("[DataService] release hook error: " .. tostring(err))
+		end
+	end
 	saveProfile(player, true)
 	profiles[player] = nil
 end
@@ -2167,7 +2382,7 @@ function DataService.Start()
 end
 
 return DataService
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000013"><Properties><string name="Name">EconomyService</string><ProtectedString name="Source"><![CDATA[--!strict
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000015"><Properties><string name="Name">EconomyService</string><ProtectedString name="Source"><![CDATA[--!strict
 -- EconomyService: the ONLY place Cash changes.
 --   * AddCash / SpendCash. Every other service goes through these and never edits data.Cash directly.
 --   * leaderstats (the player list in the top-right of the Roblox UI).
@@ -2293,7 +2508,480 @@ function EconomyService.Init()
 end
 
 return EconomyService
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000014"><Properties><string name="Name">ElevatorService</string><ProtectedString name="Source"><![CDATA[--!strict
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000016"><Properties><string name="Name">EggService</string><ProtectedString name="Source"><![CDATA[--!strict
+-- EggService: eggs on floors, eggs on your back, eggs on your Egg Shelf.
+--
+--   * SPAWN: when a floor is built, RunManager hands us the floor's egg spots. We roll each egg on the
+--     server with the odds in Shared/Eggs (hidden spots roll one band deeper).
+--   * PICK UP: a ProximityPrompt on each egg. The server checks you're on that floor, close enough, and
+--     have a free carry slot (data.Upgrades.Carry).
+--   * CARRY: eggs stack on your back and slow you down by their weight (Lib/Movement).
+--   * DROP: G key / DROP button drops the top egg at your feet (anyone on the floor can grab it).
+--   * LOSE: fail a floor and every egg you carry drops where you were (or is lost if you fell).
+--   * BANK: get home safely (Go Home after escaping) and the eggs go on your Egg Shelf and are saved.
+--     A full shelf sells the extra eggs for their listed Cash value.
+--
+-- Nothing here can be bought. The client only ever asks to DROP; everything else is decided here.
+
+local CollectionService = game:GetService("CollectionService")
+local HttpService = game:GetService("HttpService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
+
+local Config = require(ReplicatedStorage.Shared.Config)
+local Eggs = require(ReplicatedStorage.Shared.Eggs)
+
+local BaseService = require(script.Parent.BaseService)
+local DataService = require(script.Parent.DataService)
+local EconomyService = require(script.Parent.EconomyService)
+local RemoteGuard = require(script.Parent.RemoteGuard)
+local Movement = require(script.Parent.Parent.Lib.Movement)
+
+local EggService = {}
+
+local EG = Config.Eggs
+
+export type Spot = { Position: Vector3, Hidden: boolean? }
+
+-- What a player is standing on right now. RunManager sets this while they're out on a floor.
+export type FloorContext = {
+	Parent: Instance, -- where dropped eggs go (the run's folder)
+	Band: number,
+	Depth: number,
+	CanPickup: (Player) -> boolean,
+}
+
+type Carried = { Type: string, Depth: number, Visual: BasePart? }
+
+local carried: { [Player]: { Carried } } = {}
+local floorOf: { [Player]: FloorContext } = {}
+local rng = Random.new()
+
+--------------------------------------------------------------------------------
+-- Helpers
+--------------------------------------------------------------------------------
+local function rootOf(player: Player): BasePart?
+	local char = player.Character
+	return char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
+end
+
+local function capacityOf(player: Player): number
+	local data = DataService.Get(player)
+	return if data then data.Upgrades.Carry else 2
+end
+
+local function shelfCount(data: { [string]: any }): number
+	local n = 0
+	for _ in data.Eggs do
+		n += 1
+	end
+	return n
+end
+
+local function rarityName(t: Eggs.EggType): string
+	return Config.Rarities[t.Rarity].Name
+end
+
+-- An egg-shaped part: a sphere mesh stretched taller than it is wide.
+local function eggPart(t: Eggs.EggType, scale: number): Part
+	local p = Instance.new("Part")
+	p.Name = "Egg_" .. t.Id
+	p.Size = Vector3.new(1.6, 2.1, 1.6) * scale
+	p.Color = t.Color
+	p.Material = if t.Neon then Enum.Material.Neon else Enum.Material.SmoothPlastic
+	p.TopSurface = Enum.SurfaceType.Smooth
+	p.BottomSurface = Enum.SurfaceType.Smooth
+	p.CanCollide = false
+	local mesh = Instance.new("SpecialMesh")
+	mesh.MeshType = Enum.MeshType.Sphere
+	mesh.Parent = p
+	if t.Id == "Glitch" then
+		-- The Glitch Egg looks broken on purpose: dark with a flickering purple edge.
+		local box = Instance.new("SelectionBox")
+		box.Adornee = p
+		box.Color3 = Color3.fromRGB(200, 60, 255)
+		box.LineThickness = 0.04
+		box.Parent = p
+	end
+	return p
+end
+
+--------------------------------------------------------------------------------
+-- Carry visuals, speed and client updates
+--------------------------------------------------------------------------------
+local function pushCarry(player: Player)
+	if player.Parent ~= Players then
+		return
+	end
+	local list = carried[player] or {}
+	local ids, weight = {}, 0
+	for _, egg in list do
+		table.insert(ids, egg.Type)
+		local t = Eggs.Get(egg.Type)
+		weight += if t then t.Weight else 1
+	end
+	RemoteGuard.FireClient("EggEvent", player, "carry", {
+		Eggs = ids,
+		Capacity = capacityOf(player),
+		Penalty = weight * EG.SpeedPerWeight,
+		CanDrop = floorOf[player] ~= nil,
+	})
+end
+
+local function refreshCarry(player: Player)
+	local list = carried[player] or {}
+	local char = player.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	local torso = char and (char:FindFirstChild("UpperTorso") or char:FindFirstChild("Torso")) :: BasePart?
+
+	local weight = 0
+	for i, egg in list do
+		local t = Eggs.Get(egg.Type) :: Eggs.EggType
+		weight += t.Weight
+		-- (Re)attach the visual to the current character, stacked up the back.
+		if egg.Visual and (not egg.Visual.Parent or egg.Visual.Parent ~= char) then
+			egg.Visual:Destroy()
+			egg.Visual = nil
+		end
+		if not egg.Visual and torso and char then
+			local v = eggPart(t, 0.55)
+			v.Massless = true
+			v.CanQuery = false
+			v.CanTouch = false
+			v.Anchored = false
+			local col = (i - 1) % 2
+			local row = (i - 1) // 2
+			v.CFrame = torso.CFrame * CFrame.new((col - 0.5) * 0.9, -0.4 + row * 1.0, 0.95)
+			local weld = Instance.new("WeldConstraint")
+			weld.Part0 = torso
+			weld.Part1 = v
+			weld.Parent = v
+			v.Parent = char
+			egg.Visual = v
+		end
+	end
+	if hum then
+		Movement.SetPenalty(hum, weight * EG.SpeedPerWeight)
+	end
+	pushCarry(player)
+end
+
+local function clearCarry(player: Player)
+	for _, egg in carried[player] or {} do
+		if egg.Visual then
+			egg.Visual:Destroy()
+		end
+	end
+	carried[player] = {}
+	local char = player.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if hum then
+		Movement.SetPenalty(hum, 0)
+	end
+end
+
+--------------------------------------------------------------------------------
+-- Eggs lying on a floor
+--------------------------------------------------------------------------------
+local placeEgg: (t: Eggs.EggType, position: Vector3, ctx: FloorContext, hidden: boolean, depth: number) -> ()
+
+local function tryPickup(player: Player, part: BasePart, t: Eggs.EggType, ctx: FloorContext, depth: number): boolean
+	if part:GetAttribute("Taken") or not part.Parent then
+		return false
+	end
+	if floorOf[player] ~= ctx or not ctx.CanPickup(player) then
+		return false
+	end
+	local root = rootOf(player)
+	if not root or (root.Position - part.Position).Magnitude > EG.PickupRange then
+		return false
+	end
+	local list = carried[player] or {}
+	carried[player] = list
+	if #list >= capacityOf(player) then
+		RemoteGuard.Notify(player, "Your hands are full! Press G (or DROP) to drop an egg.", "warning")
+		return false
+	end
+	part:SetAttribute("Taken", true)
+	part:Destroy()
+	table.insert(list, { Type = t.Id, Depth = depth, Visual = nil })
+	refreshCarry(player)
+	RemoteGuard.FireClient("EggEvent", player, "picked", { Type = t.Id })
+	return true
+end
+
+placeEgg = function(t: Eggs.EggType, position: Vector3, ctx: FloorContext, hidden: boolean, depth: number)
+	local egg = eggPart(t, 1)
+	egg.Anchored = true
+	egg.CanQuery = true
+	egg.CFrame = CFrame.new(position + Vector3.new(0, 1.3, 0))
+	egg:SetAttribute("EggType", t.Id)
+	egg:SetAttribute("Hidden", hidden)
+
+	local light = Instance.new("PointLight")
+	light.Color = t.Color
+	light.Range = if hidden then 6 else 10
+	light.Brightness = if t.Rarity >= 4 then 2 else 1
+	light.Parent = egg
+
+	local gui = Instance.new("BillboardGui")
+	gui.Size = UDim2.fromOffset(160, 40)
+	gui.StudsOffset = Vector3.new(0, 2.2, 0)
+	gui.MaxDistance = if hidden then 16 else 45
+	gui.LightInfluence = 0
+	gui.AlwaysOnTop = false
+	local label = Instance.new("TextLabel")
+	label.Size = UDim2.fromScale(1, 1)
+	label.BackgroundTransparency = 1
+	label.Font = Enum.Font.FredokaOne
+	label.TextScaled = true
+	label.TextColor3 = Config.Rarities[t.Rarity].Color
+	label.TextStrokeTransparency = 0.3
+	label.Text = ("%s\n%s"):format(t.Name, rarityName(t))
+	label.Parent = gui
+	gui.Parent = egg
+
+	if t.Rarity >= 5 then
+		local sparkle = Instance.new("Sparkles")
+		sparkle.SparkleColor = t.Color
+		sparkle.Parent = egg
+	end
+
+	local prompt = Instance.new("ProximityPrompt")
+	prompt.ActionText = "Pick up"
+	prompt.ObjectText = ("%s (%s)"):format(t.Name, rarityName(t))
+	prompt.HoldDuration = 0.15 + t.Weight * 0.15 -- heavier eggs take a moment to lift
+	prompt.MaxActivationDistance = 8
+	prompt.RequiresLineOfSight = false
+	prompt.KeyboardKeyCode = Enum.KeyCode.E
+	prompt.Parent = egg
+	prompt.Triggered:Connect(function(player)
+		tryPickup(player, egg, t, ctx, depth)
+	end)
+
+	egg.Parent = ctx.Parent
+	CollectionService:AddTag(egg, "FloorEgg")
+
+	-- Slow spin and bob so eggs catch the eye.
+	TweenService:Create(
+		egg,
+		TweenInfo.new(1.6, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true),
+		{ CFrame = egg.CFrame * CFrame.new(0, 0.5, 0) * CFrame.Angles(0, math.pi, 0) }
+	):Play()
+end
+
+--------------------------------------------------------------------------------
+-- Egg Shelf display at the base
+--------------------------------------------------------------------------------
+local function refreshShelf(player: Player)
+	local base = BaseService.GetBase(player)
+	local data = DataService.Get(player)
+	if not base then
+		return
+	end
+	local shelf = base.Shelf
+	local old = shelf.Parent and shelf.Parent:FindFirstChild("ShelfEggs")
+	if old then
+		old:Destroy()
+	end
+	if not data then
+		return
+	end
+	local folder = Instance.new("Folder")
+	folder.Name = "ShelfEggs"
+	-- Sort rarest first so the best eggs sit at the front of the shelf.
+	local list = {}
+	for uid, egg in data.Eggs do
+		local t = Eggs.Get(egg.Type)
+		if t then
+			table.insert(list, { Uid = uid, Type = t })
+		end
+	end
+	table.sort(list, function(a, b)
+		return a.Type.Rarity > b.Type.Rarity
+	end)
+	local perRow = 6
+	for i, entry in list do
+		local col = (i - 1) % perRow
+		local row = (i - 1) // perRow
+		local v = eggPart(entry.Type, 0.8)
+		v.Anchored = true
+		v.CFrame = shelf.CFrame * CFrame.new((col - (perRow - 1) / 2) * 2.5, shelf.Size.Y / 2 + 0.85 + row * 1.8, row * -0.6)
+		v:SetAttribute("EggUid", entry.Uid)
+		v.Parent = folder
+	end
+	folder.Parent = shelf.Parent
+	base.ShelfLabel.Text = ("EGG SHELF  %d/%d"):format(#list, EG.ShelfCapacity)
+end
+
+--------------------------------------------------------------------------------
+-- Public API (used by RunManager)
+--------------------------------------------------------------------------------
+
+-- Places eggs on a freshly built floor.
+function EggService.SpawnOnFloor(spots: { Spot }, ctx: FloorContext, partySize: number)
+	local open, hidden = {}, {}
+	for _, spot in spots do
+		table.insert(if spot.Hidden then hidden else open, spot)
+	end
+	local count = math.min(#open, EG.PerFloorBase + ctx.Band + partySize)
+	for _ = 1, count do
+		local spot = table.remove(open, rng:NextInteger(1, #open)) :: Spot
+		placeEgg(Eggs.Roll(ctx.Band, rng:NextNumber()), spot.Position, ctx, false, ctx.Depth)
+	end
+	for _, spot in hidden do
+		if rng:NextNumber() < EG.HiddenSpotChance then
+			local band = math.min(ctx.Band + 1, Eggs.MaxBand)
+			placeEgg(Eggs.Roll(band, rng:NextNumber()), spot.Position, ctx, true, ctx.Depth)
+		end
+	end
+end
+
+-- Set while the player is out on a floor (nil when they leave it).
+function EggService.SetFloor(player: Player, ctx: FloorContext?)
+	floorOf[player] = ctx
+	pushCarry(player)
+end
+
+function EggService.CarriedCount(player: Player): number
+	return #(carried[player] or {})
+end
+
+-- Drops the top egg at the player's feet. Returns true if one was dropped.
+function EggService.DropOne(player: Player): boolean
+	local ctx = floorOf[player]
+	local list = carried[player]
+	local root = rootOf(player)
+	if not ctx or not list or #list == 0 or not root or not ctx.CanPickup(player) then
+		return false
+	end
+	local egg = table.remove(list) :: Carried
+	if egg.Visual then
+		egg.Visual:Destroy()
+	end
+	local t = Eggs.Get(egg.Type) :: Eggs.EggType
+	local feet = root.Position - Vector3.new(0, 3, 0) + root.CFrame.LookVector * 3
+	placeEgg(t, feet, ctx, false, egg.Depth)
+	refreshCarry(player)
+	return true
+end
+
+-- Failed a floor: carried eggs drop where the player was (if that's still on the floor), else they're gone.
+function EggService.LoseAll(player: Player, dropOnFloor: boolean)
+	local list = carried[player]
+	if not list or #list == 0 then
+		return
+	end
+	local ctx = floorOf[player]
+	local root = rootOf(player)
+	if dropOnFloor and ctx and root then
+		for i, egg in list do
+			local t = Eggs.Get(egg.Type) :: Eggs.EggType
+			local angle = i * 2.1
+			local at = root.Position - Vector3.new(0, 3, 0) + Vector3.new(math.cos(angle), 0, math.sin(angle)) * 2.5
+			placeEgg(t, at, ctx, false, egg.Depth)
+		end
+	end
+	local n = #list
+	clearCarry(player)
+	RemoteGuard.FireClient("EggEvent", player, "lost", { Count = n })
+	pushCarry(player)
+end
+
+-- Got home safely: everything carried goes on the Egg Shelf (and is saved).
+function EggService.Bank(player: Player): number
+	local list = carried[player]
+	local data = DataService.Get(player)
+	if not list or #list == 0 or not data then
+		return 0
+	end
+	local banked, sold, soldCash = 0, 0, 0
+	local best: Eggs.EggType? = nil
+	for _, egg in list do
+		local t = Eggs.Get(egg.Type) :: Eggs.EggType
+		if shelfCount(data) < EG.ShelfCapacity then
+			data.Eggs[HttpService:GenerateGUID(false)] = { Type = t.Id, FoundAt = os.time(), Depth = egg.Depth }
+			banked += 1
+		else
+			sold += 1
+			soldCash += t.SellValue
+		end
+		data.Stats.EggsFound += 1
+		if not best or t.Rarity > best.Rarity then
+			best = t
+		end
+	end
+	clearCarry(player)
+	if soldCash > 0 then
+		soldCash = EconomyService.AddCash(player, soldCash, "ShelfOverflow")
+	end
+	DataService.MarkChanged(player)
+	refreshShelf(player)
+	RemoteGuard.FireClient("EggEvent", player, "banked", {
+		Count = banked,
+		Sold = sold,
+		SoldCash = soldCash,
+		Best = if best then best.Id else nil,
+	})
+	pushCarry(player)
+	return banked + sold
+end
+
+function EggService.Init()
+	EconomyService.SnapshotExtenders[#EconomyService.SnapshotExtenders + 1] = function(_player, data, snapshot)
+		local counts: { [string]: number } = {}
+		local total = 0
+		for _, egg in data.Eggs do
+			counts[egg.Type] = (counts[egg.Type] or 0) + 1
+			total += 1
+		end
+		snapshot.ShelfEggs = counts
+		snapshot.ShelfCount = total
+		snapshot.ShelfCapacity = EG.ShelfCapacity
+		snapshot.CarryCapacity = data.Upgrades.Carry
+	end
+
+	RemoteGuard.OnEvent("DropEgg", function(player: Player)
+		EggService.DropOne(player)
+	end)
+
+	BaseService.BaseAssigned:Connect(function(player)
+		refreshShelf(player)
+		pushCarry(player)
+	end)
+	BaseService.BaseReleased:Connect(function(_player, base)
+		local old = base.Shelf.Parent and base.Shelf.Parent:FindFirstChild("ShelfEggs")
+		if old then
+			old:Destroy()
+		end
+		base.ShelfLabel.Text = "EGG SHELF"
+	end)
+
+	-- Respawn: re-apply the carry slowdown (and visuals) to the new character.
+	local function hook(player: Player)
+		player.CharacterAdded:Connect(function()
+			task.wait()
+			if carried[player] and #carried[player] > 0 then
+				refreshCarry(player)
+			end
+		end)
+	end
+	Players.PlayerAdded:Connect(hook)
+	for _, player in Players:GetPlayers() do
+		hook(player)
+	end
+	Players.PlayerRemoving:Connect(function(player)
+		-- Wait a moment: a DataService release hook may still bank these eggs before the profile saves.
+		task.delay(5, function()
+			carried[player] = nil
+			floorOf[player] = nil
+		end)
+	end)
+end
+
+return EggService
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000017"><Properties><string name="Name">ElevatorService</string><ProtectedString name="Source"><![CDATA[--!strict
 -- ElevatorService: the shared lobby elevator.
 --
 -- States:
@@ -2508,7 +3196,7 @@ function ElevatorService.Init()
 end
 
 return ElevatorService
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000015"><Properties><string name="Name">LobbyService</string><ProtectedString name="Source"><![CDATA[--!strict
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000018"><Properties><string name="Name">LobbyService</string><ProtectedString name="Source"><![CDATA[--!strict
 -- LobbyService: builds the central lobby (ground, round plaza, paths to every base, clover emblems,
 -- lamps, spawn) and sets the lighting mood. The elevator itself is built by ElevatorService.
 --
@@ -2725,7 +3413,7 @@ function LobbyService.Init()
 end
 
 return LobbyService
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000016"><Properties><string name="Name">PolicyGate</string><ProtectedString name="Source"><![CDATA[--!strict
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000019"><Properties><string name="Name">PolicyGate</string><ProtectedString name="Source"><![CDATA[--!strict
 -- PolicyGate: caches PolicyService results per player.
 --
 -- ESCAPE THE FLOOR sells no random items for Robux (eggs are only ever earned by playing). This gate is still
@@ -2785,7 +3473,7 @@ function PolicyGate.Init()
 end
 
 return PolicyGate
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000017"><Properties><string name="Name">RemoteGuard</string><ProtectedString name="Source"><![CDATA[--!strict
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX0000001A"><Properties><string name="Name">RemoteGuard</string><ProtectedString name="Source"><![CDATA[--!strict
 -- RemoteGuard: the only place server code connects to remotes.
 --
 -- Every client→server call is:
@@ -2985,7 +3673,7 @@ function RemoteGuard.Init()
 end
 
 return RemoteGuard
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000018"><Properties><string name="Name">RunManager</string><ProtectedString name="Source"><![CDATA[--!strict
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX0000001B"><Properties><string name="Name">RunManager</string><ProtectedString name="Source"><![CDATA[--!strict
 -- RunManager: elevator runs, one floor at a time.
 --
 -- A RUN is a party travelling down through floors. Each floor works like this:
@@ -3000,7 +3688,9 @@ return RemoteGuard
 --   5. When the lift leaves (timer, or everyone has finished and chosen): anyone still out on the floor
 --      fails, and the Go Deeper group rides down to depth + 1. The floor is cleaned up.
 --
--- Failing only costs what you're carrying (eggs, Phase 4). Your base and collection are never at risk.
+-- EGGS (Phase 4, EggService): eggs spawn on each floor. Carry them out and GO HOME to bank them on your
+-- Egg Shelf. GO DEEPER keeps them on your back, at risk. Failing a floor drops everything you carry
+-- (teammates still on the floor can grab it). Your base and your banked eggs are never at risk here.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -3010,6 +3700,7 @@ local Config = require(ReplicatedStorage.Shared.Config)
 local BaseService = require(script.Parent.BaseService)
 local DataService = require(script.Parent.DataService)
 local EconomyService = require(script.Parent.EconomyService)
+local EggService = require(script.Parent.EggService)
 local RemoteGuard = require(script.Parent.RemoteGuard)
 local ElevatorCab = require(script.Parent.Parent.Lib.ElevatorCab)
 
@@ -3035,6 +3726,7 @@ type Run = {
 	ArrivalCab: ElevatorCab.Cab?,
 	ExitCab: ElevatorCab.Cab?,
 	Modifier: Modifiers.Modifier?,
+	EggContext: EggService.FloorContext?,
 	Members: { [Player]: MemberState },
 	Choices: { [Player]: string },
 	EscapeOrder: number,
@@ -3167,6 +3859,7 @@ end
 
 local function releaseMember(run: Run, player: Player)
 	applyModifier(run, player, false)
+	EggService.SetFloor(player, nil)
 	run.Members[player] = nil
 	run.Choices[player] = nil
 	if runOf[player] == run then
@@ -3191,6 +3884,9 @@ local function fail(run: Run, player: Player, reason: string, sendHome: boolean)
 		return
 	end
 	run.Members[player] = "Failed"
+	-- Carried eggs drop where you were, unless you fell off the floor (then they're gone).
+	local root = rootOf(player)
+	EggService.LoseAll(player, root ~= nil and root.Position.Y > run.FloorY - 10)
 	sendTo(player, "result", { Escaped = false, Reason = reason, Depth = run.Depth })
 	releaseMember(run, player)
 	if sendHome then
@@ -3206,6 +3902,7 @@ local function goHome(run: Run, player: Player, landingIndex: number)
 	end
 	sendTo(player, "result", { Escaped = true, Depth = run.Depth, WentHome = true })
 	releaseMember(run, player)
+	EggService.Bank(player)
 end
 
 local function escape(run: Run, player: Player)
@@ -3213,6 +3910,7 @@ local function escape(run: Run, player: Player)
 		return
 	end
 	run.Members[player] = "Escaped"
+	EggService.SetFloor(player, nil) -- safe in the lift: no dropping, no picking up
 	run.EscapeOrder += 1
 	local first = run.EscapeOrder == 1
 	local reward = run.Depth * R.EscapeBonusPerDepth * (if first then 1 + R.FirstOutBonus else 1)
@@ -3379,6 +4077,7 @@ startFloor = function(party: { Player }, fromCab: ElevatorCab.Cab, depth: number
 		ArrivalCab = nil,
 		ExitCab = nil,
 		Modifier = modifier,
+		EggContext = nil,
 		Members = {},
 		Choices = {},
 		EscapeOrder = 0,
@@ -3433,6 +4132,21 @@ startFloor = function(party: { Player }, fromCab: ElevatorCab.Cab, depth: number
 	run.Built = built
 	built.Model.Parent = folder
 
+	-- Eggs go down while the riders are still travelling, so they're there when the doors open.
+	local eggCtx: EggService.FloorContext = {
+		Parent = folder,
+		Band = ctx.Band,
+		Depth = depth,
+		CanPickup = function(p: Player)
+			return run.Members[p] == "Active" and not run.Departing
+		end,
+	}
+	run.EggContext = eggCtx
+	local okEggs, eggErr = pcall(EggService.SpawnOnFloor, built.EggSpots or {}, eggCtx, #party)
+	if not okEggs then
+		warn("[RunManager] egg spawn error: " .. tostring(eggErr))
+	end
+
 	local arrival = ElevatorCab.new(built.ArrivalOrigin, "ArrivalCab", folder)
 	arrival:SetDoors(false, true)
 	arrival:SetDial("FLOOR " .. depth, Color3.fromRGB(255, 80, 60))
@@ -3467,6 +4181,7 @@ startFloor = function(party: { Player }, fromCab: ElevatorCab.Cab, depth: number
 		end
 		run.Members[player] = "Active"
 		applyModifier(run, player, true)
+		EggService.SetFloor(player, eggCtx)
 	end
 	if next(run.Members) == nil then
 		cleanup(run)
@@ -3523,6 +4238,19 @@ function RunManager.StartRun(party: { Player }, lobbyCab: ElevatorCab.Cab)
 end
 
 function RunManager.Init()
+	-- Leaving mid-run: escaped players keep their eggs (banked before the save); anyone still on the
+	-- floor drops theirs for the rest of the party.
+	table.insert(DataService.ReleaseHooks, function(player: Player)
+		local run = runOf[player]
+		if not run then
+			return
+		end
+		if run.Members[player] == "Escaped" then
+			EggService.Bank(player)
+		else
+			EggService.LoseAll(player, true)
+		end
+	end)
 	Players.PlayerRemoving:Connect(function(player)
 		local run = runOf[player]
 		if run then
@@ -3552,6 +4280,7 @@ function RunManager.Init()
 		if run.Members[player] == "Escaped" then
 			sendTo(player, "result", { Escaped = true, Depth = run.Depth, WentHome = true })
 			releaseMember(run, player)
+			EggService.Bank(player)
 		else
 			fail(run, player, "You gave up and went home.", false)
 		end
@@ -3559,7 +4288,7 @@ function RunManager.Init()
 end
 
 return RunManager
-]]></ProtectedString></Properties></Item></Item></Item></Item><Item class="StarterPlayer" referent="RBX00000025"><Properties><string name="Name">StarterPlayer</string></Properties><Item class="StarterPlayerScripts" referent="RBX00000024"><Properties><string name="Name">StarterPlayerScripts</string></Properties><Item class="Folder" referent="RBX00000023"><Properties><string name="Name">Client</string></Properties><Item class="Folder" referent="RBX0000001F"><Properties><string name="Name">Controllers</string></Properties><Item class="ModuleScript" referent="RBX0000001C"><Properties><string name="Name">BaseController</string><ProtectedString name="Source"><![CDATA[--!strict
+]]></ProtectedString></Properties></Item></Item></Item></Item><Item class="StarterPlayer" referent="RBX00000029"><Properties><string name="Name">StarterPlayer</string></Properties><Item class="StarterPlayerScripts" referent="RBX00000028"><Properties><string name="Name">StarterPlayerScripts</string></Properties><Item class="Folder" referent="RBX00000027"><Properties><string name="Name">Client</string></Properties><Item class="Folder" referent="RBX00000023"><Properties><string name="Name">Controllers</string></Properties><Item class="ModuleScript" referent="RBX0000001F"><Properties><string name="Name">BaseController</string><ProtectedString name="Source"><![CDATA[--!strict
 -- BaseController: the client side of personal bases.
 --   * HOME button (asks the server to teleport you home).
 --   * A "YOUR BASE" marker that floats over your base and can be seen across the map.
@@ -3684,7 +4413,306 @@ function BaseController.GetBase(): Model?
 end
 
 return BaseController
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX0000001D"><Properties><string name="Name">ElevatorController</string><ProtectedString name="Source"><![CDATA[--!strict
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000020"><Properties><string name="Name">EggController</string><ProtectedString name="Source"><![CDATA[--!strict
+-- EggController: the client side of eggs. It only DISPLAYS; the server decides everything.
+--   * Carry bar: one slot per carry capacity, filled with the colour of each egg on your back,
+--     plus how much the weight is slowing you down.
+--   * DROP button / G key: asks the server to drop your top egg (only works out on a floor).
+--   * EGGS button: every egg type, its weight, and its exact spawn chance at each depth band.
+--     These are the same numbers the server rolls with (Shared/Eggs).
+--   * Toasts when you pick up, lose or bank eggs.
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local UserInputService = game:GetService("UserInputService")
+
+local Config = require(ReplicatedStorage.Shared.Config)
+local Eggs = require(ReplicatedStorage.Shared.Eggs)
+local Format = require(ReplicatedStorage.Shared.Format)
+local Remotes = require(ReplicatedStorage.Shared.Remotes)
+local Theme = require(script.Parent.Parent.UI.Theme)
+local HudController = require(script.Parent.HudController)
+
+local EggController = {}
+
+local C = Theme.Colors
+
+local carryFrame: Frame
+local slotHolder: Frame
+local carryLabel: TextLabel
+local dropButton: TextButton
+local oddsGui: ScreenGui
+local oddsList: ScrollingFrame
+local oddsTitle: TextLabel
+local shelfLabel: TextLabel
+local bandButtons: { TextButton } = {}
+
+local state = { Eggs = {} :: { string }, Capacity = 2, Penalty = 0, CanDrop = false }
+local shownBand = 1
+
+local BAND_NAMES = { "FLOORS 1–4", "FLOORS 5–9", "FLOORS 10–14", "FLOORS 15+", "HIDDEN, 15+" }
+
+--------------------------------------------------------------------------------
+-- Carry bar
+--------------------------------------------------------------------------------
+local function renderCarry()
+	for _, child in slotHolder:GetChildren() do
+		if child:IsA("Frame") then
+			child:Destroy()
+		end
+	end
+	for i = 1, state.Capacity do
+		local id = state.Eggs[i]
+		local t = id and Eggs.Get(id)
+		local slot = Theme.make("Frame", {
+			Name = "Slot" .. i,
+			LayoutOrder = i,
+			Size = UDim2.fromScale(0.9, 0.9),
+			BackgroundColor3 = if t then t.Color else C.Night,
+			BackgroundTransparency = if t then 0 else 0.4,
+			Parent = slotHolder,
+		}, {
+			Theme.corner(0.5),
+			Theme.stroke(if t then Config.Rarities[t.Rarity].Color else C.Muted, 2),
+			Theme.make("UIAspectRatioConstraint", { AspectRatio = 0.8 }),
+		})
+		if t and t.Rarity >= 4 then
+			Theme.gradient(t.Color, Color3.new(1, 1, 1), 90).Parent = slot
+		end
+	end
+	local n = #state.Eggs
+	carryFrame.Visible = n > 0 or state.CanDrop
+	if n == 0 then
+		carryLabel.Text = ("EGGS 0/%d"):format(state.Capacity)
+	else
+		carryLabel.Text = ("EGGS %d/%d · SPEED −%s"):format(n, state.Capacity, Format.Short(math.floor(state.Penalty * 10) / 10))
+	end
+	carryLabel.TextColor3 = if n >= state.Capacity then C.Danger else C.White
+	dropButton.Visible = state.CanDrop and n > 0
+end
+
+local function drop()
+	if state.CanDrop and #state.Eggs > 0 then
+		(Remotes.Get("DropEgg") :: RemoteEvent):FireServer()
+	end
+end
+
+--------------------------------------------------------------------------------
+-- Odds panel
+--------------------------------------------------------------------------------
+local function renderOdds()
+	for _, child in oddsList:GetChildren() do
+		if child:IsA("Frame") then
+			child:Destroy()
+		end
+	end
+	oddsTitle.Text = "SPAWN CHANCE · " .. BAND_NAMES[shownBand]
+	for i, b in bandButtons do
+		b.BackgroundColor3 = if i == shownBand then C.Clover else C.Panel
+	end
+	local snapshot = HudController.Snapshot or {}
+	local shelf = snapshot.ShelfEggs or {}
+	for i, entry in Eggs.Odds(shownBand) do
+		local t = entry.Type
+		local rarity = Config.Rarities[t.Rarity]
+		local row = Theme.make("Frame", {
+			LayoutOrder = i,
+			Size = UDim2.new(1, -8, 0, 46),
+			BackgroundColor3 = C.Panel,
+			BackgroundTransparency = if entry.Chance > 0 then 0.1 else 0.6,
+			Parent = oddsList,
+		}, { Theme.corner(0.25) })
+		Theme.make("Frame", {
+			Position = UDim2.fromScale(0.02, 0.15),
+			Size = UDim2.fromScale(0.05, 0.7),
+			BackgroundColor3 = t.Color,
+			Parent = row,
+		}, { Theme.corner(0.5), Theme.stroke(rarity.Color, 1.5) })
+		Theme.label({
+			Font = Theme.FontBold,
+			TextColor3 = rarity.Color,
+			TextXAlignment = Enum.TextXAlignment.Left,
+			Position = UDim2.fromScale(0.1, 0.1),
+			Size = UDim2.fromScale(0.42, 0.8),
+			Text = ("%s  ·  %s"):format(t.Name, rarity.Name),
+			Parent = row,
+		})
+		Theme.label({
+			TextColor3 = C.Muted,
+			Position = UDim2.fromScale(0.53, 0.2),
+			Size = UDim2.fromScale(0.2, 0.6),
+			Text = ("weight %s · own %d"):format(tostring(t.Weight), shelf[t.Id] or 0),
+			Parent = row,
+		})
+		Theme.label({
+			Font = Theme.FontBold,
+			TextColor3 = if entry.Chance > 0 then C.White else C.Muted,
+			TextXAlignment = Enum.TextXAlignment.Right,
+			Position = UDim2.fromScale(0.75, 0.1),
+			Size = UDim2.fromScale(0.22, 0.8),
+			Text = if entry.Chance > 0 then Eggs.FormatChance(entry.Chance) else "—",
+			Parent = row,
+		})
+	end
+	shelfLabel.Text = ("Your Egg Shelf: %d/%d  ·  Hidden eggs (dim, off the main path) roll one band deeper.  ·  Eggs can never be bought.")
+		:format(snapshot.ShelfCount or 0, snapshot.ShelfCapacity or Config.Eggs.ShelfCapacity)
+end
+
+local function buildOdds()
+	local gui, _panel, content = Theme.modal("EggOdds", "EGG ODDS", 1.2)
+	oddsGui = gui
+	local tabs = Theme.make("Frame", {
+		BackgroundTransparency = 1,
+		Size = UDim2.fromScale(1, 0.1),
+		Parent = content,
+	}, {
+		Theme.make("UIListLayout", {
+			FillDirection = Enum.FillDirection.Horizontal,
+			Padding = UDim.new(0.01, 0),
+			SortOrder = Enum.SortOrder.LayoutOrder,
+		}),
+	})
+	for band = 1, Eggs.MaxBand do
+		local b = Theme.button({
+			Text = BAND_NAMES[band],
+			Accent = C.Panel,
+			LayoutOrder = band,
+			Size = UDim2.fromScale(0.19, 1),
+			Parent = tabs,
+		}, function()
+			shownBand = band
+			renderOdds()
+		end)
+		Theme.textMax(18).Parent = b
+		bandButtons[band] = b
+	end
+	oddsTitle = Theme.label({
+		Font = Theme.FontBold,
+		TextColor3 = C.Brass,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		Position = UDim2.fromScale(0, 0.12),
+		Size = UDim2.fromScale(1, 0.07),
+		Parent = content,
+	})
+	Theme.textMax(26).Parent = oddsTitle
+	oddsList = Theme.make("ScrollingFrame", {
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		Position = UDim2.fromScale(0, 0.21),
+		Size = UDim2.fromScale(1, 0.66),
+		CanvasSize = UDim2.new(),
+		AutomaticCanvasSize = Enum.AutomaticSize.Y,
+		ScrollBarThickness = 6,
+		Parent = content,
+	}, {
+		Theme.make("UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder }),
+	})
+	shelfLabel = Theme.label({
+		TextColor3 = C.Muted,
+		Position = UDim2.fromScale(0, 0.89),
+		Size = UDim2.fromScale(1, 0.1),
+		TextWrapped = true,
+		Parent = content,
+	})
+	Theme.textMax(18).Parent = shelfLabel
+end
+
+--------------------------------------------------------------------------------
+-- Build + events
+--------------------------------------------------------------------------------
+local function build()
+	local hud = HudController.GetGui()
+	carryFrame = Theme.panel({
+		Name = "CarryBar",
+		AnchorPoint = Vector2.new(0, 1),
+		Position = UDim2.new(0, 12, 0.84, 0),
+		Size = UDim2.fromScale(0.26, 0.11),
+		Visible = false,
+		Parent = hud,
+	})
+	Theme.make("UISizeConstraint", { MaxSize = Vector2.new(360, 110), MinSize = Vector2.new(190, 64), Parent = carryFrame })
+	carryLabel = Theme.label({
+		Font = Theme.FontBold,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		Position = UDim2.fromScale(0.05, 0.05),
+		Size = UDim2.fromScale(0.9, 0.32),
+		Parent = carryFrame,
+	})
+	Theme.textMax(22).Parent = carryLabel
+	slotHolder = Theme.make("Frame", {
+		BackgroundTransparency = 1,
+		Position = UDim2.fromScale(0.05, 0.4),
+		Size = UDim2.fromScale(0.9, 0.55),
+		Parent = carryFrame,
+	}, {
+		Theme.make("UIListLayout", {
+			FillDirection = Enum.FillDirection.Horizontal,
+			Padding = UDim.new(0, 6),
+			SortOrder = Enum.SortOrder.LayoutOrder,
+			VerticalAlignment = Enum.VerticalAlignment.Center,
+		}),
+	})
+
+	HudController.AddButton("EGGS", C.Brass, 2, function()
+		renderOdds()
+		oddsGui.Enabled = not oddsGui.Enabled
+	end)
+	dropButton = HudController.AddButton("DROP (G)", C.Bad, 3, drop)
+	dropButton.Visible = false
+	buildOdds()
+	renderCarry()
+end
+
+local function onEggEvent(kind: string, data: { [string]: any })
+	if kind == "carry" then
+		state.Eggs = data.Eggs or {}
+		state.Capacity = data.Capacity or state.Capacity
+		state.Penalty = data.Penalty or 0
+		state.CanDrop = data.CanDrop == true
+		renderCarry()
+	elseif kind == "picked" then
+		local t = Eggs.Get(data.Type)
+		if t then
+			local rarity = Config.Rarities[t.Rarity].Name
+			HudController.Toast(("Picked up %s (%s)! Get it home safely."):format(t.Name, rarity), if t.Rarity >= 4 then "rare" else "good")
+		end
+	elseif kind == "lost" then
+		HudController.Toast(("You dropped %d egg%s!"):format(data.Count, if data.Count == 1 then "" else "s"), "error")
+	elseif kind == "banked" then
+		if (data.Count or 0) > 0 then
+			HudController.Toast(("🥚 %d egg%s secured on your Egg Shelf!"):format(data.Count, if data.Count == 1 then "" else "s"), "good")
+		end
+		if (data.Sold or 0) > 0 then
+			HudController.Toast(
+				("Egg Shelf full! Sold %d egg%s for %s%s."):format(
+					data.Sold,
+					if data.Sold == 1 then "" else "s",
+					Config.Currency.Symbol,
+					Format.Commas(data.SoldCash or 0)
+				),
+				"warning"
+			)
+		end
+		Theme.play("LevelUp")
+	end
+end
+
+function EggController.Init()
+	build();
+	(Remotes.Get("EggEvent") :: RemoteEvent).OnClientEvent:Connect(onEggEvent)
+	UserInputService.InputBegan:Connect(function(input, processed)
+		if not processed and input.KeyCode == Enum.KeyCode.G then
+			drop()
+		end
+	end)
+	HudController.Changed:Connect(function()
+		if oddsGui.Enabled then
+			renderOdds()
+		end
+	end)
+end
+
+return EggController
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000021"><Properties><string name="Name">ElevatorController</string><ProtectedString name="Source"><![CDATA[--!strict
 -- ElevatorController: everything you see and feel around the elevator.
 --   * Boarding panel while you're inside the lobby elevator ("DEPARTS IN 12 · 3/8 RIDERS").
 --   * Ride: camera shake, flickering cab lights, a dimmed screen with a spinning floor counter.
@@ -4138,7 +5166,7 @@ function ElevatorController.Init()
 end
 
 return ElevatorController
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX0000001E"><Properties><string name="Name">HudController</string><ProtectedString name="Source"><![CDATA[--!strict
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000022"><Properties><string name="Name">HudController</string><ProtectedString name="Source"><![CDATA[--!strict
 -- HudController: Cash counter, the floor/depth dial (shown during runs from Phase 3),
 -- toast notifications, and the bottom action bar that other controllers add buttons to.
 
@@ -4382,7 +5410,7 @@ function HudController.Init()
 end
 
 return HudController
-]]></ProtectedString></Properties></Item></Item><Item class="LocalScript" referent="RBX00000020"><Properties><string name="Name">Main</string><ProtectedString name="Source"><![CDATA[--!strict
+]]></ProtectedString></Properties></Item></Item><Item class="LocalScript" referent="RBX00000024"><Properties><string name="Name">Main</string><ProtectedString name="Source"><![CDATA[--!strict
 -- Client bootstrap: initializes controllers in order. HudController goes first because the
 -- others add buttons to its action bar and read its profile snapshot.
 
@@ -4392,7 +5420,8 @@ local ORDER = {
 	"HudController",
 	"BaseController",
 	"ElevatorController",
-	-- Phase 3+: "FloorController", "CarryController", …
+	"EggController",
+	-- Later phases add: "HatchController", "IndexController", …
 }
 
 for _, name in ORDER do
@@ -4404,7 +5433,7 @@ for _, name in ORDER do
 		warn(("[Client] %s.Init failed: %s"):format(name, tostring(err)))
 	end
 end
-]]></ProtectedString></Properties></Item><Item class="Folder" referent="RBX00000022"><Properties><string name="Name">UI</string></Properties><Item class="ModuleScript" referent="RBX00000021"><Properties><string name="Name">Theme</string><ProtectedString name="Source"><![CDATA[--!strict
+]]></ProtectedString></Properties></Item><Item class="Folder" referent="RBX00000026"><Properties><string name="Name">UI</string></Properties><Item class="ModuleScript" referent="RBX00000025"><Properties><string name="Name">Theme</string><ProtectedString name="Source"><![CDATA[--!strict
 -- Theme: shared UI builders. Everything is Scale-based so layouts work on phones, tablets,
 -- PC and console. Buttons get hover/press feedback and a minimum tap size.
 

@@ -56,6 +56,21 @@ Test with 2 players (Studio > Test > Clients and Servers > 2 Players) where it s
 - [ ] 3.12 Leaving the game mid-run causes no errors in Output; the floor is cleaned up.
 - [ ] 3.13 Output (View > Output) shows no red errors during any of the above.
 
+## Phase 4 checklist
+- [ ] 4.1 Eggs glow on every floor with a name and rarity above them. Hidden ones are dimmer and off the path.
+- [ ] 4.2 Hold E next to an egg: it appears on your back, the carry bar (bottom-left) fills one slot, and you walk slower.
+- [ ] 4.3 With a full carry bar (2 eggs to start), picking up another says "Your hands are full!".
+- [ ] 4.4 Press G (or DROP): the top egg lands in front of you and can be picked up again.
+- [ ] 4.5 Escape, then GO HOME: "eggs secured" toast, and the eggs appear on the Egg Shelf at your base (label shows x/12).
+- [ ] 4.6 Stop and replay (with Studio API access on): the shelf eggs are still there.
+- [ ] 4.7 Escape with eggs, then GO DEEPER: the eggs stay on your back on the next floor.
+- [ ] 4.8 Fail a floor while carrying (lasers or lava): "You dropped N eggs!". Falling off the Glass Gallery loses them.
+- [ ] 4.9 2 players: one fails while carrying, the other can pick up the dropped eggs.
+- [ ] 4.10 2 players: both hold E on the same egg; only one of them gets it.
+- [ ] 4.11 EGGS button: the odds panel shows 5 tabs, and the % column in each tab adds up to about 100%.
+- [ ] 4.12 Heavy Boots modifier plus carrying: you are slower, but never below walking speed 8.
+- [ ] 4.13 Output shows no red errors.
+
 ## Later phases (summary)
 - **Eggs:** two players grab the same egg in the same frame and only one gets it. Teleporting to an egg (client-side move) is rejected.
 - **Hatch:** 10,000 simulated rolls in the command bar land within ±1% of the configured odds.

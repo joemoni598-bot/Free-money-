@@ -62,6 +62,7 @@ function Floor.Build(origin: CFrame, ctx: any)
 	end
 
 	local lasers: { Laser } = {}
+	local eggSpots = {}
 	local function addLaser(kind: "Sweeper" | "Hurdle", center: number, phase: number)
 		local visualSize = if kind == "Sweeper" then Vector3.new(0.8, 14, 0.8) else Vector3.new(HALF_W * 2, 0.6, 0.6)
 		local hitSize = if kind == "Sweeper" then Vector3.new(0.4, 14, 0.4) else Vector3.new(HALF_W * 2, 0.35, 0.35)
@@ -103,6 +104,15 @@ function Floor.Build(origin: CFrame, ctx: any)
 			Parent = model,
 		})
 		local phase = rng:NextNumber(0, math.pi * 2)
+		-- Two egg spots per section, plus a hidden one hugging the wall where sweepers reach.
+		for _ = 1, 2 do
+			local spot = Vector3.new(rng:NextNumber(-10, 10), 0, center + rng:NextNumber(-8, 8))
+			table.insert(eggSpots, { Position = (origin * CFrame.new(spot)).Position })
+		end
+		if k % 2 == 1 then
+			local side = if rng:NextNumber() < 0.5 then -1 else 1
+			table.insert(eggSpots, { Position = (origin * CFrame.new(side * 12.5, 0, center)).Position, Hidden = true })
+		end
 		if k % 2 == 1 then
 			addLaser("Sweeper", center, phase)
 			if band >= 3 then
@@ -158,6 +168,7 @@ function Floor.Build(origin: CFrame, ctx: any)
 
 	return {
 		Model = model,
+		EggSpots = eggSpots,
 		ArrivalOrigin = origin * CFrame.new(0, 0, 18),
 		ExitOrigin = origin * CFrame.new(0, 0, -length - 16) * CFrame.Angles(0, math.pi, 0),
 		Duration = duration,

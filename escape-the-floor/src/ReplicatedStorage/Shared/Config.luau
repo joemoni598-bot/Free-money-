@@ -124,6 +124,20 @@ function Config.Run.Band(depth: number): number
 	return 4
 end
 
+--------------------------------------------------------------------------------
+-- Eggs (Phase 4). The egg types and their spawn odds live in Shared/Eggs.
+-- Eggs are only ever FOUND on floors. They can never be bought, with Cash or Robux.
+--------------------------------------------------------------------------------
+Config.Eggs = {
+	BaseSpeed = 16, -- normal walk speed
+	SpeedPerWeight = 1.2, -- every point of carried weight costs this much walk speed
+	MinSpeed = 8, -- carrying can never slow you below this
+	ShelfCapacity = 12, -- eggs your Egg Shelf holds (base upgrades raise this in Phase 7)
+	PerFloorBase = 2, -- eggs on a floor = PerFloorBase + band + 1 per rider (max: the floor's spots)
+	PickupRange = 12, -- server-side distance check on pickup
+	HiddenSpotChance = 0.6, -- chance each hidden spot gets an egg
+}
+
 Config.GamePasses = {
 	VIP = 0, -- fill in after creating the pass in Creator Hub
 }

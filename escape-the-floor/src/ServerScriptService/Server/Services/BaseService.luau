@@ -44,6 +44,8 @@ export type Base = {
 	CashPad: BasePart,
 	Pads: { BasePart },
 	Incubators: { BasePart },
+	Shelf: BasePart,
+	ShelfLabel: TextLabel,
 	SpawnCFrame: CFrame,
 }
 
@@ -288,7 +290,7 @@ local function buildBase(index: number, root: Folder): Base
 		Material = Enum.Material.Wood,
 		Parent = model,
 	})
-	billboard(shelf, "EGG SHELF", C.Brass, 3.5)
+	local shelfLabel = billboard(shelf, "EGG SHELF", C.Brass, 5.5)
 
 	-- Upgrade terminal in the back-right corner (opens in Phase 7)
 	local terminal = part({
@@ -320,6 +322,8 @@ local function buildBase(index: number, root: Folder): Base
 		CashPad = cashPad,
 		Pads = pads,
 		Incubators = incubators,
+		Shelf = shelf,
+		ShelfLabel = shelfLabel,
 		SpawnCFrame = spawnCFrame,
 	}
 end

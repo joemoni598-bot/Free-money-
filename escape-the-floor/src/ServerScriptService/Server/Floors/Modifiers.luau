@@ -3,6 +3,9 @@
 -- at chance Config.Run.ModifierChance). They're announced on the red DANGER screen.
 --   Apply/Restore run on the server for each player on the floor.
 --   Client-side effects (Lights Out darkness) are applied by the client from the modifier Id.
+--   Walk speed goes through Lib/Movement so it stacks with the egg carry slowdown.
+
+local Movement = require(script.Parent.Parent.Lib.Movement)
 
 export type Modifier = {
 	Id: string,
@@ -36,10 +39,10 @@ local Modifiers: { Modifier } = {
 		Name = "HEAVY BOOTS",
 		Warning = "HEAVY BOOTS: everyone moves slower down here.",
 		Apply = function(hum)
-			hum.WalkSpeed = 11
+			Movement.SetBase(hum, 11)
 		end,
 		Restore = function(hum)
-			hum.WalkSpeed = 16
+			Movement.SetBase(hum, nil)
 		end,
 	},
 	{

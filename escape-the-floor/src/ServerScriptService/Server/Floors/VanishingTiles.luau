@@ -60,6 +60,23 @@ function Floor.Build(origin: CFrame, ctx: any)
 		end
 	end
 
+	-- Egg spots: on the glass itself (it still vanishes under you!)
+	local eggSpots = {}
+	for _, tile in tiles do
+		table.insert(eggSpots, { Position = tile.Position + Vector3.new(0, 0.3, 0) })
+	end
+	-- Hidden: a lone ledge off the side of the grid, one jump away.
+	local ledgeSide = if rng:NextNumber() < 0.5 then -1 else 1
+	local ledge = Build.Part({
+		Name = "SideLedge",
+		Size = Vector3.new(4, 0.6, 4),
+		CFrame = origin * CFrame.new(ledgeSide * 23, -0.3, 2 - rows * pitch / 2),
+		Color = Color3.fromRGB(200, 160, 70),
+		Material = Enum.Material.Metal,
+		Parent = model,
+	})
+	table.insert(eggSpots, { Position = ledge.Position + Vector3.new(0, 0.3, 0), Hidden = true })
+
 	-- End platform with the Exit Lift
 	local endZ = 2 - rows * pitch
 	Build.Part({
@@ -132,6 +149,7 @@ function Floor.Build(origin: CFrame, ctx: any)
 
 	return {
 		Model = model,
+		EggSpots = eggSpots,
 		ArrivalOrigin = origin * CFrame.new(0, 0, 18),
 		ExitOrigin = origin * CFrame.new(0, 0, endZ - 14) * CFrame.Angles(0, math.pi, 0),
 		Duration = duration,

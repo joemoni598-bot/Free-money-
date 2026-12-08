@@ -84,8 +84,19 @@ function Floor.Build(origin: CFrame, _ctx: any)
 	})
 	Build.Sign(sign, Enum.NormalId.Back, "EXIT LIFT ▲", Color3.fromRGB(255, 80, 60)) -- Back faces the arrival cab
 
+	-- Egg spots (floor surface, local space). The hidden one is tucked behind the arrival cab.
+	local eggSpots = {}
+	for _, v in {
+		Vector3.new(-12, 0, 40), Vector3.new(12, 0, 34), Vector3.new(-10, 0, 8), Vector3.new(9, 0, 2),
+		Vector3.new(4, 0, -15), Vector3.new(-12, 0, -34), Vector3.new(12, 0, -40), Vector3.new(0, 0, -30),
+	} do
+		table.insert(eggSpots, { Position = (origin * CFrame.new(v)).Position })
+	end
+	table.insert(eggSpots, { Position = (origin * CFrame.new(17, 0, 64)).Position, Hidden = true })
+
 	return {
 		Model = model,
+		EggSpots = eggSpots,
 		ArrivalOrigin = origin * CFrame.new(0, 0, 58),
 		ExitOrigin = origin * CFrame.new(0, 0, -58) * CFrame.Angles(0, math.pi, 0),
 		Duration = 60,

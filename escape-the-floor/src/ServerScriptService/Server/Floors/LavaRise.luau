@@ -55,11 +55,15 @@ function Floor.Build(origin: CFrame, ctx: any)
 	-- Spiral platforms. The first one sits above the ground near the arrival cab (+Z side).
 	local startAngle = math.pi / 2
 	local lastAngle = startAngle
+	local eggSpots = {}
 	for i = 1, count do
 		local a = startAngle + (i - 1) * stepAngle
 		lastAngle = a
 		local pos = Vector3.new(math.cos(a) * radius, i * rise, math.sin(a) * radius)
 		local crumbles = (band >= 2 and i % 3 == 0) or (band >= 4 and i % 2 == 0)
+		if i > 1 then
+			table.insert(eggSpots, { Position = (origin * CFrame.new(pos + Vector3.new(0, 0.5, 0))).Position })
+		end
 		local plat = Build.Part({
 			Name = "Step_" .. i,
 			Size = Vector3.new(7, 1, 7),
@@ -151,8 +155,13 @@ function Floor.Build(origin: CFrame, ctx: any)
 		end
 	end
 
+	-- Hidden eggs on the ground behind the pillar: grab them before the lava gets there.
+	table.insert(eggSpots, { Position = (origin * CFrame.new(0, 0, -16)).Position, Hidden = true })
+	table.insert(eggSpots, { Position = (origin * CFrame.new(-16, 0, -6)).Position, Hidden = true })
+
 	return {
 		Model = model,
+		EggSpots = eggSpots,
 		ArrivalOrigin = origin * CFrame.new(0, 0, 28), -- on the +Z edge, doors facing the pillar
 		ExitOrigin = exitOrigin,
 		Duration = duration,

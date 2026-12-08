@@ -22,6 +22,9 @@ local DataService = {}
 
 DataService.ProfileLoaded = Signal.new() -- (player, data, isFirstJoin)
 DataService.ProfileChanged = Signal.new() -- (player, data)
+-- fn(player), called right before a leaving player's profile is saved and released.
+DataService.ReleaseHooks = {} :: { (Player) -> () }
+
 
 local SCHEMA_VERSION = 1
 
@@ -39,7 +42,7 @@ local DEFAULT_DATA = {
 		TimesStolenFrom = 0,
 		PlaySeconds = 0,
 	},
-	Eggs = {}, -- [uid] = { Type, FoundAt }       (Phase 4)
+	Eggs = {}, -- [uid] = { Type, FoundAt, Depth }   (Phase 4: eggs on your Egg Shelf)
 	Incubators = {}, -- [slot] = { EggUid, Type, StartedAt, Duration }   (Phase 5)
 	Creatures = {}, -- [uid] = { Id, Mutation, Pad, HatchedAt, Vaulted }   (Phase 6)
 	Index = {}, -- [creatureId] = { Count, Mutations = {} }   (Phase 6)
@@ -213,6 +216,13 @@ local function onPlayerAdded(player: Player)
 end
 
 local function onPlayerRemoving(player: Player)
+	-- Let services make last changes (e.g. bank eggs of a player who had already escaped) before saving.
+	for _, hook in DataService.ReleaseHooks do
+		local ok, err = pcall(hook, player)
+		if not ok then
+			warn("[DataService] release hook error: " .. tostring(err))
+		end
+	end
 	saveProfile(player, true)
 	profiles[player] = nil
 end

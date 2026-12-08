@@ -10,6 +10,8 @@
 --       ArrivalOrigin: CFrame,    arrival cab (doors face into the floor)
 --       ExitOrigin: CFrame,       Exit Lift
 --       Duration: number,         seconds before the floor collapses
+--       EggSpots: { { Position: Vector3, Hidden: boolean? } }?   world positions on a surface where
+--                                 eggs may spawn; Hidden spots roll one band deeper (EggService)
 --       Start: (() -> ())?,       called when the arrival doors open (start hazard timelines here)
 --       Tick: ((dt: number) -> ())?,  hazard logic, called 4 times a second
 --       Cleanup: (() -> ())?,     disconnect anything Build connected

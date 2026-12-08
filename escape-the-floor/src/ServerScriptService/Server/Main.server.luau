@@ -12,9 +12,10 @@ local ORDER = {
 	"EconomyService", -- Cash, leaderstats, client snapshots
 	"LobbyService", -- lighting and lobby geometry
 	"BaseService", -- personal bases, spawning, Cash Pad
+	"EggService", -- eggs on floors, on your back and on your Egg Shelf
 	"RunManager", -- floor runs: build, escape checks, rewards, cleanup
 	"ElevatorService", -- the shared lobby elevator
-	-- Phase 3+: "FloorService", "EggService", …
+	-- Later phases add: "HatchService", "CreatureService", …
 }
 
 local services = {}
